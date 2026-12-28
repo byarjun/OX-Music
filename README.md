@@ -40,6 +40,11 @@
 
 <img src="assets/screenshots/home.jpg" alt="OX Music Home screen" width="100%" />
 
+<br />
+<br />
+
+<img src="assets/screenshots/fullscreen-lyrics.jpg" alt="OX Music Fullscreen lyrics" width="100%" />
+
 </div>
 
 <br />
@@ -50,14 +55,12 @@
 
 <table>
   <tr>
-    <td align="center" width="33%"><img src="assets/screenshots/artist.jpg" alt="Artist" width="100%" /></td>
-    <td align="center" width="33%"><img src="assets/screenshots/album.jpg" alt="Album" width="100%" /></td>
-    <td align="center" width="33%"><img src="assets/screenshots/fullscreen-lyrics.jpg" alt="Fullscreen lyrics" width="100%" /></td>
+    <td align="center" width="50%"><img src="assets/screenshots/artist.jpg" alt="Artist" width="100%" /></td>
+    <td align="center" width="50%"><img src="assets/screenshots/album.jpg" alt="Album" width="100%" /></td>
   </tr>
   <tr>
     <td align="center"><strong>Artist</strong></td>
     <td align="center"><strong>Album</strong></td>
-    <td align="center"><strong>Fullscreen lyrics</strong></td>
   </tr>
 </table>
 
