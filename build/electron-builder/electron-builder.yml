@@ -142,6 +142,7 @@ linux:
     category: AudioVideo;Audio;Player
     icon: assets/icons/icon.png
     vendor: OX Music
+    maintainer: OX Music <371218001+byarjun@users.noreply.github.com>
     artifactName: OX-Music-${os}-${arch}.${ext}
 
 toolsets:
