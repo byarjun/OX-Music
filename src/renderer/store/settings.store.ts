@@ -561,6 +561,8 @@ export const GeneralSettingsSchema = z.object({
     pathReplace: z.string(),
     pathReplaceWith: z.string(),
     playButtonBehavior: z.nativeEnum(Play),
+    playerbarLiquidGlass: z.boolean().default(true),
+    playerbarLiquidGlassAmount: z.number().min(0).max(100).default(65),
     playerbarOpenDrawer: z.boolean(),
     playerbarSlider: PlayerbarSliderSchema,
     playerItems: z.array(SortableItemSchema(PlayerItemSchema)),
@@ -1413,6 +1415,8 @@ const initialState: SettingsState = {
         pathReplace: '',
         pathReplaceWith: '',
         playButtonBehavior: Play.NOW,
+        playerbarLiquidGlass: true,
+        playerbarLiquidGlassAmount: 65,
         playerbarOpenDrawer: false,
         playerbarSlider: {
             barAlign: BarAlign.CENTER,
@@ -3113,6 +3117,12 @@ export const useGeneralSettings = () => useSettingsStore((state) => state.genera
 
 export const useVisualEffects = () =>
     useSettingsStore((state) => state.general.visualEffects ?? true);
+
+export const usePlayerbarLiquidGlass = () =>
+    useSettingsStore((state) => state.general.playerbarLiquidGlass ?? true);
+
+export const usePlayerbarLiquidGlassAmount = () =>
+    useSettingsStore((state) => state.general.playerbarLiquidGlassAmount ?? 65);
 
 export const useMotionCoverQuality = () =>
     useSettingsStore((state) => state.general.motionCoverQuality ?? 'medium');

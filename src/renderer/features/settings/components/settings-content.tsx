@@ -22,6 +22,7 @@ import { useSettingSearchStore } from '/@/renderer/features/settings/store/searc
 import { openSystemMonitorModal } from '/@/renderer/features/system-monitor/components/system-monitor-modal';
 import { useLatestVersion } from '/@/renderer/store';
 import {
+    usePlayerbarLiquidGlass,
     useSettingsStore,
     useSettingsStoreActions,
     useVisualEffects,
@@ -137,6 +138,21 @@ function buildSearchIndex(): SearchIndexEntry[] {
             tab: 'general',
             tabLabel: 'General',
             title: 'Visual effects',
+        },
+        {
+            description:
+                'Clear refracting liquid glass behind the bottom player bar that bends live content.',
+            keywords: 'liquid glass bottom controller player bar backdrop blur refraction clear',
+            tab: 'general',
+            tabLabel: 'General',
+            title: 'Player bar liquid glass',
+        },
+        {
+            description: 'Adjust refraction strength, prism edges, and glass rim highlight.',
+            keywords: 'liquid glass amount slider intensity refraction prism rim player bar',
+            tab: 'general',
+            tabLabel: 'General',
+            title: 'Liquid glass amount',
         },
         ...(desktop
             ? [
@@ -320,16 +336,24 @@ export const SettingsContent = ({ onClose }: SettingsContentProps) => {
 
     const searchIndex = useMemo(() => buildSearchIndex(), []);
     const visualEffects = useVisualEffects();
+    const playerbarLiquidGlass = usePlayerbarLiquidGlass();
     const searchResults = useMemo(() => {
         if (!query) return [];
         const terms = query.split(/\s+/).filter(Boolean);
         return searchIndex.filter((entry) => {
             if (!visualEffects && entry.title === 'Animated cover quality') return false;
+            if (!visualEffects && entry.title === 'Player bar liquid glass') return false;
+            if (
+                (!visualEffects || !playerbarLiquidGlass) &&
+                entry.title === 'Liquid glass amount'
+            ) {
+                return false;
+            }
             const haystack =
                 `${entry.title} ${entry.description} ${entry.keywords} ${entry.tabLabel}`.toLocaleLowerCase();
             return terms.every((term) => haystack.includes(term));
         });
-    }, [query, searchIndex, visualEffects]);
+    }, [playerbarLiquidGlass, query, searchIndex, visualEffects]);
 
     const handleSelectSearchResult = (tab: SettingsCategoryId) => {
         setSettings({ tab });

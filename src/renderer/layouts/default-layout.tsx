@@ -133,7 +133,12 @@ export const DefaultLayout = ({ shell }: DefaultLayoutProps) => {
                     accessDisabled={!shell && accessDisabled}
                     chromeRevealed={chromeRevealed}
                     playerBar={
-                        <PlayerBar className={chromeClassName} floating visible={chromeRevealed} />
+                        <PlayerBar
+                            className={chromeClassName}
+                            covered={isLyricsFullScreen || isVideoFullScreen}
+                            floating
+                            visible={chromeRevealed}
+                        />
                     }
                     shell={shell}
                     windowBar={<WindowBar className={chromeClassName} />}

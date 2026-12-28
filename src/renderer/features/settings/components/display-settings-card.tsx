@@ -12,6 +12,7 @@ import {
 } from '/@/renderer/features/settings/components/settings-section';
 import { useGeneralSettings, useSettingsStoreActions } from '/@/renderer/store/settings.store';
 import { NumberInput } from '/@/shared/components/number-input/number-input';
+import { Slider } from '/@/shared/components/slider/slider';
 import { Switch } from '/@/shared/components/switch/switch';
 
 const localSettings = isElectron() ? window.api.localSettings : null;
@@ -206,6 +207,56 @@ export const DisplaySettingsCard = memo(() => {
                 'Choose Low (486p), Medium (768p), or High (1080p) for Apple Music and m8tec HLS animated covers. Tidal and community clips use their fixed file.',
             isHidden: !isElectron() || !(settings.visualEffects ?? true),
             title: 'Animated cover quality',
+        },
+        {
+            control: (
+                <Switch
+                    aria-label="Player bar liquid glass"
+                    checked={settings.playerbarLiquidGlass ?? true}
+                    onChange={(e) => {
+                        setSettings({
+                            general: {
+                                ...settings,
+                                playerbarLiquidGlass: e.currentTarget.checked,
+                            },
+                        });
+                    }}
+                />
+            ),
+            description:
+                'Clear refracting liquid glass behind the bottom player bar that bends live content.',
+            isHidden: !(settings.visualEffects ?? true),
+            title: 'Player bar liquid glass',
+        },
+        {
+            control: (
+                <div className={styles.sliderControl}>
+                    <Slider
+                        aria-label="Liquid glass amount"
+                        className={styles.slider}
+                        label={(value) => `${value}%`}
+                        max={100}
+                        min={0}
+                        onChange={(value) => {
+                            if (value === (settings.playerbarLiquidGlassAmount ?? 65)) return;
+                            setSettings({
+                                general: {
+                                    ...settings,
+                                    playerbarLiquidGlassAmount: value,
+                                },
+                            });
+                        }}
+                        step={1}
+                        value={settings.playerbarLiquidGlassAmount ?? 65}
+                    />
+                    <span className={styles.sliderValue}>
+                        {settings.playerbarLiquidGlassAmount ?? 65}%
+                    </span>
+                </div>
+            ),
+            description: 'Adjust refraction strength, prism edges, and glass rim highlight.',
+            isHidden: !(settings.visualEffects ?? true) || !(settings.playerbarLiquidGlass ?? true),
+            title: 'Liquid glass amount',
         },
     ];
 
