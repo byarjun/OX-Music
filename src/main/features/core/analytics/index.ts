@@ -7,6 +7,7 @@ export interface AnalyticsClientDeps {
     appVersion: string;
     baseUrl: string;
     fetchImpl?: typeof fetch;
+    getDeviceKey?: () => null | string;
     logDebug?: (message: string, meta?: Record<string, unknown>) => void;
     logInfo?: (message: string, meta?: Record<string, unknown>) => void;
     logWarn?: (message: string, meta?: Record<string, unknown>) => void;
@@ -34,12 +35,15 @@ export interface AnalyticsUninstallCredentials {
 
 export const ANALYTICS_STORE_KEYS = {
     accessDisabled: 'analytics_access_disabled',
+    deviceKeySynced: 'analytics_device_key_synced',
     deviceToken: 'analytics_device_token',
     enabled: 'analytics_enabled',
     installId: 'analytics_install_id',
     nickname: 'analytics_nickname',
     publicHandle: 'analytics_public_handle',
 } as const;
+
+const DEVICE_KEY_REGEX = /^[0-9a-f]{64}$/;
 
 const PUBLIC_HANDLE_REGEX = /^ox-[0-9a-f]{8}$/;
 const SAFE_TOKEN_REGEX = /^[A-Za-z0-9_-]{32,256}$/;
@@ -65,6 +69,18 @@ export function createAnalyticsClient(deps: AnalyticsClientDeps) {
     const fetchFn = deps.fetchImpl ?? fetch;
     const getNow = deps.now ?? (() => Date.now());
     const getOsInfo = deps.osInfo ?? resolveAnalyticsOsInfo;
+    const getDeviceKey = () => {
+        try {
+            const raw = deps.getDeviceKey?.();
+            if (typeof raw !== 'string') {
+                return null;
+            }
+            const normalized = raw.trim().toLowerCase();
+            return DEVICE_KEY_REGEX.test(normalized) ? normalized : null;
+        } catch {
+            return null;
+        }
+    };
     const logDebug = deps.logDebug ?? (() => {});
     const logInfo = deps.logInfo ?? (() => {});
     const logWarn = deps.logWarn ?? (() => {});
@@ -175,6 +191,7 @@ export function createAnalyticsClient(deps: AnalyticsClientDeps) {
     const clearLocalCredentials = () => {
         deps.store.delete(ANALYTICS_STORE_KEYS.installId);
         deps.store.delete(ANALYTICS_STORE_KEYS.deviceToken);
+        deps.store.delete(ANALYTICS_STORE_KEYS.deviceKeySynced);
         lastSent = null;
         onCredentialsChange(null);
     };
@@ -265,10 +282,12 @@ export function createAnalyticsClient(deps: AnalyticsClientDeps) {
 
         const osMeta = getOsInfo();
         const nickname = getStoredNickname();
+        const deviceKey = getDeviceKey();
         const res = await postJson(
             '/v1/register',
             {
                 appVersion: deps.appVersion,
+                ...(deviceKey ? { deviceKey } : {}),
                 installId,
                 nickname,
                 os: osMeta.os,
@@ -303,8 +322,10 @@ export function createAnalyticsClient(deps: AnalyticsClientDeps) {
         try {
             const data = (await res.json()) as {
                 deviceToken?: string;
+                installId?: string;
                 nextHeartbeatSec?: number;
                 publicHandle?: string;
+                reactivated?: boolean;
             };
             if (typeof data.deviceToken !== 'string' || !SAFE_TOKEN_REGEX.test(data.deviceToken)) {
                 recordFailure();
@@ -313,7 +334,13 @@ export function createAnalyticsClient(deps: AnalyticsClientDeps) {
             if (!isEnabled()) {
                 return false;
             }
+            if (typeof data.installId === 'string' && UUID_V4_REGEX.test(data.installId)) {
+                deps.store.set(ANALYTICS_STORE_KEYS.installId, data.installId);
+            }
             deps.store.set(ANALYTICS_STORE_KEYS.deviceToken, data.deviceToken);
+            if (deviceKey) {
+                deps.store.set(ANALYTICS_STORE_KEYS.deviceKeySynced, deviceKey);
+            }
             const handle = data.publicHandle || res.headers.get('x-public-handle');
             if (handle) {
                 setPublicHandle(handle);
@@ -427,10 +454,16 @@ export function createAnalyticsClient(deps: AnalyticsClientDeps) {
             }
 
             const osMeta = getOsInfo();
+            const deviceKey = getDeviceKey();
+            const unsyncedDeviceKey =
+                deviceKey && deps.store.get(ANALYTICS_STORE_KEYS.deviceKeySynced) !== deviceKey
+                    ? deviceKey
+                    : null;
             const res = await postJson(
                 '/v1/ping',
                 {
                     appVersion: deps.appVersion,
+                    ...(unsyncedDeviceKey ? { deviceKey: unsyncedDeviceKey } : {}),
                     event,
                     isPlaying: playingState,
                     nickname,
@@ -495,6 +528,9 @@ export function createAnalyticsClient(deps: AnalyticsClientDeps) {
                 if (remoteInterval !== null && remoteInterval !== heartbeatIntervalSec) {
                     heartbeatIntervalSec = remoteInterval;
                     syncHeartbeatTimer();
+                }
+                if (unsyncedDeviceKey) {
+                    deps.store.set(ANALYTICS_STORE_KEYS.deviceKeySynced, unsyncedDeviceKey);
                 }
                 lastSent = {
                     dayUtc: todayUtc,

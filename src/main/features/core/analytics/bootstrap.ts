@@ -6,6 +6,7 @@ import packageJson from '../../../../../package.json';
 import { isWindowsStore } from '../../../env';
 import log from '../../../logger';
 import { store } from '../settings';
+import { resolveAnalyticsDeviceKey } from './device-key';
 import { type AnalyticsUninstallCredentials, createAnalyticsClient } from './index';
 
 declare const __OX_ANALYTICS_URL__: string | undefined;
@@ -77,6 +78,7 @@ const analyticsClient = createAnalyticsClient({
     allowInsecureHttp: !app.isPackaged,
     appVersion: app.isPackaged ? app.getVersion() : packageJson.version || app.getVersion(),
     baseUrl: process.env.OX_ANALYTICS_URL || compiledAnalyticsUrl || '',
+    getDeviceKey: resolveAnalyticsDeviceKey,
     logDebug: (message, meta) => {
         log.debug(message, meta);
     },

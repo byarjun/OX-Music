@@ -457,4 +457,74 @@ describe('OX Music Analytics desktop client', () => {
         expect(serialized).not.toContain('analytics.example.com');
         expect(serialized).not.toContain(String(store.get(ANALYTICS_STORE_KEYS.installId)));
     });
+
+    it('adopts reactivated installId from /v1/register and backfills deviceKey once on /v1/ping', async () => {
+        const deviceKey = '9'.repeat(64);
+        const existingId = '12345678-1234-4234-8234-1234567890ab';
+        const store = createMemoryStore();
+        const creds: Array<null | { baseUrl: string; installId: string; token: string }> = [];
+        const fetchMock = vi.fn(async (url: string | URL) => {
+            if (String(url).endsWith('/v1/register')) {
+                return new Response(
+                    JSON.stringify({
+                        deviceToken: 'y'.repeat(64),
+                        installId: existingId,
+                        ok: true,
+                        publicHandle: 'ox-deadbeef',
+                        reactivated: true,
+                    }),
+                    {
+                        headers: { 'x-access-disabled': '0', 'x-public-handle': 'ox-deadbeef' },
+                        status: 200,
+                    },
+                );
+            }
+            return new Response(null, { status: 204 });
+        });
+
+        const client = createAnalyticsClient({
+            appVersion: '1.0.4',
+            baseUrl: 'https://analytics.example.com',
+            fetchImpl: fetchMock as unknown as typeof fetch,
+            getDeviceKey: () => deviceKey,
+            onCredentialsChange: (c) => creds.push(c),
+            osInfo: () => ({ os: 'Linux', osVersion: 'Ubuntu 26.10' }),
+            store,
+        });
+
+        await client.setEnabled(true);
+        const registerBody = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body)) as {
+            deviceKey?: string;
+        };
+        expect(registerBody.deviceKey).toBe(deviceKey);
+        expect(store.get(ANALYTICS_STORE_KEYS.installId)).toBe(existingId);
+        expect(store.get(ANALYTICS_STORE_KEYS.deviceKeySynced)).toBe(deviceKey);
+        expect(creds.at(-1)?.installId).toBe(existingId);
+
+        // Pre-existing upgraded install without deviceKeySynced sends deviceKey once on /v1/ping
+        const legacyStore = createMemoryStore({
+            [ANALYTICS_STORE_KEYS.deviceToken]: 'x'.repeat(64),
+            [ANALYTICS_STORE_KEYS.enabled]: true,
+            [ANALYTICS_STORE_KEYS.installId]: existingId,
+        });
+        const pingBodies: Array<Record<string, unknown>> = [];
+        const pingFetch = vi.fn(async (_url: string | URL, init?: RequestInit) => {
+            pingBodies.push(JSON.parse(String(init?.body || '{}')) as Record<string, unknown>);
+            return new Response(null, { status: 204 });
+        });
+        const legacyClient = createAnalyticsClient({
+            appVersion: '1.0.4',
+            baseUrl: 'https://analytics.example.com',
+            fetchImpl: pingFetch as unknown as typeof fetch,
+            getDeviceKey: () => deviceKey,
+            osInfo: () => ({ os: 'Windows', osVersion: 'Windows 11' }),
+            store: legacyStore,
+        });
+        legacyClient.setPlaying(true);
+        await vi.advanceTimersByTimeAsync(5_000);
+        legacyClient.setPlaying(false);
+        await vi.advanceTimersByTimeAsync(5_000);
+        expect(pingBodies[0]?.deviceKey).toBe(deviceKey);
+        expect(pingBodies[1]?.deviceKey).toBeUndefined();
+    });
 });
