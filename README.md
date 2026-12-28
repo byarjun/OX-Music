@@ -1,17 +1,11 @@
-<div align="center">
+<div id="top" align="center">
+
+<a href="https://github.com/byarjun/OX-Music/releases">
+  <img src="assets/screenshots/readme-hero.webp" alt="OX Music - A fast, distraction-free music player for Linux and Windows" width="100%" />
+</a>
 
 <br />
-
-<img src="assets/icons/icon.png" alt="OX Music logo" width="112" height="112" />
-
-<h1>OX Music</h1>
-
-<p><strong>A fast, distraction-free music player for Linux and Windows built for deep immersion.</strong></p>
-
-<p>
-  Instant catalog discovery, canvas-rendered word-by-word karaoke lyrics, cover-reactive visuals,<br />
-  local library support, and studio-grade audio controls in one sleek desktop app.
-</p>
+<br />
 
 <p>
   <a href="https://github.com/byarjun/OX-Music/releases"><img src="https://img.shields.io/badge/Version-1.17.1--beta.9-e11d48?style=for-the-badge" alt="Version 1.17.1-beta.9" /></a>
@@ -20,26 +14,13 @@
 </p>
 
 <p>
-  <img src="https://img.shields.io/badge/Electron-43-47848F?style=flat-square&logo=electron&logoColor=white" alt="Electron 43" />
-  <img src="https://img.shields.io/badge/React-19-61DAFB?style=flat-square&logo=react&logoColor=black" alt="React 19" />
-  <img src="https://img.shields.io/badge/TypeScript-5.9-3178C6?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript 5.9" />
-  <img src="https://img.shields.io/badge/Vite-7-646CFF?style=flat-square&logo=vite&logoColor=white" alt="Vite 7" />
-  <img src="https://img.shields.io/badge/pnpm-11-F69220?style=flat-square&logo=pnpm&logoColor=white" alt="pnpm 11" />
-</p>
-
-<p>
   <a href="https://github.com/byarjun/OX-Music/releases"><img src="https://img.shields.io/badge/Download-Releases-e11d48?style=flat-square" alt="Download Releases" /></a>
   <a href="#showcase"><img src="https://img.shields.io/badge/Explore-Showcase-27272a?style=flat-square" alt="Explore Showcase" /></a>
+  <a href="#highlights"><img src="https://img.shields.io/badge/View-Highlights-27272a?style=flat-square" alt="View Highlights" /></a>
   <a href="#quick-start"><img src="https://img.shields.io/badge/Run-Quick%20Start-27272a?style=flat-square" alt="Quick Start" /></a>
   <a href="https://github.com/byarjun/OX-Music/issues"><img src="https://img.shields.io/badge/Report-Bug-27272a?style=flat-square" alt="Report Bug" /></a>
   <a href="https://github.com/byarjun/OX-Music/discussions"><img src="https://img.shields.io/badge/Join-Discussions-27272a?style=flat-square" alt="Discussions" /></a>
 </p>
-
-<br />
-
-<img src="assets/screenshots/home.jpg" alt="OX Music Home screen featuring personalized discovery, Jump back in, Albums for you, audio-reactive visuals, floating player bar, and live synced lyrics sidebar" width="100%" />
-
-<sub><em>Personalized Home feed with Jump back in, Albums for you, audio-reactive hero visuals, floating player bar, and live synced lyrics sidebar.</em></sub>
 
 </div>
 
@@ -47,50 +28,24 @@
 
 ---
 
-## Highlights
-
-<table>
-  <tr>
-    <td width="33%" valign="top">
-      <strong>Word-by-Word Karaoke Lyrics</strong><br /><br />
-      Hardware-accelerated Canvas renderer with syllable/word sweep timing, depth-of-field blur, ambient backdrops, and multi-provider <code>lyrics-v2</code> fetching.
-    </td>
-    <td width="33%" valign="top">
-      <strong>Discovery &amp; Music Servers</strong><br /><br />
-      Instant search and personalized listening shelves alongside full support for Subsonic, OpenSubsonic, Navidrome, and Jellyfin servers.
-    </td>
-    <td width="33%" valign="top">
-      <strong>Studio-Grade Audio</strong><br /><br />
-      Switch between desktop <strong>MPV</strong> and <strong>Web Audio</strong> engines with a 12-band equalizer, gapless playback, crossfade, and reactive visualizers.
-    </td>
-  </tr>
-  <tr>
-    <td width="33%" valign="top">
-      <strong>Cover-Reactive Interface</strong><br /><br />
-      Adaptive album-palette gradients, motion covers, smooth transitions, custom themes, and clean frameless window chrome.
-    </td>
-    <td width="33%" valign="top">
-      <strong>Local Library &amp; Tags</strong><br /><br />
-      Fast local folder scanning with embedded artwork and metadata tag reading/editing, playlists, favorites, and offline-aware states.
-    </td>
-    <td width="33%" valign="top">
-      <strong>Built for Everyday Control</strong><br /><br />
-      Companion remote-control web app, Linux MPRIS media keys, Discord Rich Presence, DLNA casting, native tray controls, and cache monitor.
-    </td>
-  </tr>
-</table>
-
----
-
 ## Showcase
 
 <div align="center">
 
-<img src="assets/screenshots/fullscreen-lyrics.jpg" alt="Fullscreen Canvas Lyrics mode with cover-matched ambient lighting, minimal transport controls, and word-by-word karaoke sweep" width="92%" />
+<img src="assets/screenshots/home.jpg" alt="OX Music Home screen featuring personalized discovery, Jump back in, Albums for you, audio-reactive visuals, floating player bar, and live synced lyrics sidebar" width="100%" />
+
+<p>
+  <strong>Home &amp; Discovery</strong><br />
+  <sub>Personalized shelves, <em>Jump back in</em>, <em>Albums for you</em>, audio-reactive hero visuals, floating player bar, and live synced lyrics sidebar.</sub>
+</p>
+
+<br />
+
+<img src="assets/screenshots/fullscreen-lyrics.jpg" alt="Fullscreen Canvas Lyrics mode with cover-matched ambient lighting, minimal transport controls, and word-by-word karaoke sweep" width="94%" />
 
 <p>
   <strong>Fullscreen Canvas Lyrics</strong><br />
-  <sub>Immersive cover-matched ambient glow, word-by-word karaoke highlight, depth-of-field blur, and distraction-free transport controls.</sub>
+  <sub>Immersive cover-matched ambient glow, word-by-word karaoke sweep, depth-of-field blur, and distraction-free transport controls.</sub>
 </p>
 
 <br />
@@ -114,6 +69,20 @@
 
 </div>
 
+<br />
+
+---
+
+## Highlights
+
+<div align="center">
+
+<img src="assets/screenshots/readme-highlights.webp" alt="OX Music Highlights: Word-by-Word Karaoke Lyrics, Discovery and Music Servers, Studio-Grade Audio, Cover-Reactive Interface, Local Library and Tags, Desktop and Remote Control" width="100%" />
+
+</div>
+
+<br />
+
 ---
 
 ## Platforms
@@ -121,26 +90,40 @@
 | Platform | Formats | Notes |
 | --- | --- | --- |
 | **Linux** | `AppImage` · `.deb` · `.tar.xz` | Native tray, MPRIS media controls, Wayland/X11 frameless chrome, fullscreen sync |
-| **Windows** | `NSIS Installer` · `ZIP` · `MSIX` | Native tray, taskbar controls, desktop & Store packaging |
+| **Windows** | `NSIS Installer` · `ZIP` · `MSIX` | Native tray, taskbar controls, desktop &amp; Store packaging |
 | **Web / PWA** | Self-hosted bundle (`pnpm run build:web`) | Companion remote UI and browser playback experience |
 
-<p align="center">
+<br />
+
+<div align="center">
   <a href="https://github.com/byarjun/OX-Music/releases">
     <img src="https://img.shields.io/badge/Get%20the%20Latest%20Build-GitHub%20Releases-e11d48?style=for-the-badge&logo=github&logoColor=white" alt="Get the Latest Build on GitHub Releases" />
   </a>
-</p>
+</div>
+
+<br />
 
 ---
 
-## Full Feature Breakdown
+## Tech &amp; Feature Breakdown
+
+<div align="center">
+  <p>
+    <img src="https://img.shields.io/badge/Electron-43-47848F?style=flat-square&logo=electron&logoColor=white" alt="Electron 43" />
+    <img src="https://img.shields.io/badge/React-19-61DAFB?style=flat-square&logo=react&logoColor=black" alt="React 19" />
+    <img src="https://img.shields.io/badge/TypeScript-5.9-3178C6?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript 5.9" />
+    <img src="https://img.shields.io/badge/Vite-7-646CFF?style=flat-square&logo=vite&logoColor=white" alt="Vite 7" />
+    <img src="https://img.shields.io/badge/pnpm-11-F69220?style=flat-square&logo=pnpm&logoColor=white" alt="pnpm 11" />
+  </p>
+</div>
 
 | Area | Capabilities |
 | --- | --- |
 | **Playback Engines** | MPV (`node-mpv`) and Web Audio backends, gapless playback, crossfade, 12-band equalizer, waveform scrubbing |
 | **Lyrics Engine** | Multi-provider `lyrics-v2` pipeline, alternate lyrics search, manual preference saving, gzip-compressed SQLite cache |
-| **Library & Servers** | Local folders with tag editing, Subsonic / OpenSubsonic / Navidrome / Jellyfin, smart & custom playlists, favorites |
-| **Visuals & Themes** | Motion covers, Butterchurn & audio-reactive spectrum visualizers, dynamic palette backdrops, custom CSS themes |
-| **Integrations** | Remote-control web UI, Linux MPRIS, Discord Rich Presence, DLNA casting, built-in system & cache monitor |
+| **Library &amp; Servers** | Local folders with tag editing, Subsonic / OpenSubsonic / Navidrome / Jellyfin, smart &amp; custom playlists, favorites |
+| **Visuals &amp; Themes** | Motion covers, Butterchurn &amp; audio-reactive spectrum visualizers, dynamic palette backdrops, custom CSS themes |
+| **Integrations** | Remote-control web UI, Linux MPRIS, Discord Rich Presence, DLNA casting, built-in system &amp; cache monitor |
 | **Desktop Polish** | Automatic beta updates, global hotkeys, sleep timer, frameless window controls, native tray support |
 
 ---
@@ -167,7 +150,7 @@ flowchart LR
 - **[pnpm](https://pnpm.io/)** `11+`
 - *(Optional)* **mpv** installed locally for the desktop MPV audio backend
 
-### Clone & Run
+### Clone &amp; Run
 
 ```bash
 git clone https://github.com/byarjun/OX-Music.git
@@ -242,7 +225,7 @@ __tests__/      Vitest unit and integration tests
 
 ---
 
-## Community & Contributing
+## Community &amp; Contributing
 
 Contributions, bug reports, and feature ideas are welcome!
 
@@ -252,7 +235,7 @@ Contributions, bug reports, and feature ideas are welcome!
 
 ---
 
-## License & Attribution
+## License &amp; Attribution
 
 Licensed under the **[GNU General Public License v3.0](LICENSE)** (`GPL-3.0-only`).
 
