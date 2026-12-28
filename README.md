@@ -2,13 +2,16 @@
 
 <br />
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/readme-title-dark.webp" />
-  <source media="(prefers-color-scheme: light)" srcset="assets/screenshots/readme-title-light.webp" />
-  <img src="assets/screenshots/readme-title-light.webp" alt="OX Music - A fast, distraction-free music player for Linux and Windows built for deep immersion." width="860" />
-</picture>
+<img src="assets/icons/icon.png" alt="OX Music logo" width="104" height="104" />
 
-<br />
+<h1>OX Music</h1>
+
+<p><strong>A fast, distraction-free music player for Linux and Windows.</strong></p>
+
+<p>
+  Instant catalog discovery, canvas-rendered word-by-word karaoke lyrics, cover-reactive visuals,<br />
+  local library support, and studio-grade audio controls in one sleek desktop app.
+</p>
 
 <p>
   <a href="https://github.com/byarjun/OX-Music/releases"><img src="https://img.shields.io/badge/Version-1.17.1--beta.9-e11d48?style=for-the-badge" alt="Version 1.17.1-beta.9" /></a>
@@ -25,12 +28,12 @@
 </p>
 
 <p>
-  <a href="https://github.com/byarjun/OX-Music/releases"><img src="https://img.shields.io/badge/Download-Releases-e11d48?style=flat-square" alt="Download Releases" /></a>
-  <a href="#showcase"><img src="https://img.shields.io/badge/Explore-Showcase-27272a?style=flat-square" alt="Explore Showcase" /></a>
-  <a href="#highlights"><img src="https://img.shields.io/badge/View-Highlights-27272a?style=flat-square" alt="View Highlights" /></a>
-  <a href="#quick-start"><img src="https://img.shields.io/badge/Run-Quick%20Start-27272a?style=flat-square" alt="Quick Start" /></a>
-  <a href="https://github.com/byarjun/OX-Music/issues"><img src="https://img.shields.io/badge/Report-Bug-27272a?style=flat-square" alt="Report Bug" /></a>
-  <a href="https://github.com/byarjun/OX-Music/discussions"><img src="https://img.shields.io/badge/Join-Discussions-27272a?style=flat-square" alt="Discussions" /></a>
+  <a href="https://github.com/byarjun/OX-Music/releases">Releases</a> ·
+  <a href="#screenshots">Screenshots</a> ·
+  <a href="#highlights">Highlights</a> ·
+  <a href="#quick-start">Quick Start</a> ·
+  <a href="https://github.com/byarjun/OX-Music/issues">Issues</a> ·
+  <a href="https://github.com/byarjun/OX-Music/discussions">Discussions</a>
 </p>
 
 </div>
@@ -39,37 +42,65 @@
 
 ---
 
-## Showcase
+## Screenshots
 
-<div align="center">
-
-<img src="assets/screenshots/readme-showcase-home.webp" alt="01 Home and Discovery - Personalized shelves, Jump back in, Albums for you, audio-reactive visuals, and live synced lyrics sidebar" width="100%" />
-
-<br />
-<br />
-
-<img src="assets/screenshots/readme-showcase-lyrics.webp" alt="02 Fullscreen Canvas Lyrics - Immersive cover-matched ambient glow, word-by-word karaoke sweep, depth-of-field blur, and minimal transport controls" width="100%" />
-
-<br />
-<br />
-
-<img src="assets/screenshots/readme-showcase-grid.webp" alt="03 Artist Pages and 04 Album View - Adaptive portrait hero gradients, Top Songs ranking, rich album metadata, explicit badges, and live sidebar lyrics" width="100%" />
-
-</div>
-
-<br />
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <strong>Home</strong><br />
+      <img src="assets/screenshots/home.jpg" alt="OX Music Home screen" width="100%" />
+    </td>
+    <td align="center" width="50%">
+      <strong>Fullscreen Canvas Lyrics</strong><br />
+      <img src="assets/screenshots/fullscreen-lyrics.jpg" alt="OX Music Fullscreen Canvas Lyrics" width="100%" />
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <strong>Artist Page</strong><br />
+      <img src="assets/screenshots/artist.jpg" alt="OX Music Artist page" width="100%" />
+    </td>
+    <td align="center" width="50%">
+      <strong>Album View</strong><br />
+      <img src="assets/screenshots/album.jpg" alt="OX Music Album view" width="100%" />
+    </td>
+  </tr>
+</table>
 
 ---
 
 ## Highlights
 
-<div align="center">
-
-<img src="assets/screenshots/readme-highlights.webp" alt="OX Music Highlights: Word-by-Word Karaoke Lyrics, Discovery and Music Servers, Studio-Grade Audio, Cover-Reactive Interface, Local Library and Tags, Desktop and Remote Control" width="100%" />
-
-</div>
-
-<br />
+<table>
+  <tr>
+    <td width="33%" valign="top">
+      <strong>Word-by-Word Karaoke Lyrics</strong><br /><br />
+      Hardware-accelerated Canvas renderer with syllable sweep timing, depth-of-field blur, and a multi-provider <code>lyrics-v2</code> engine backed by compressed SQLite.
+    </td>
+    <td width="33%" valign="top">
+      <strong>Discovery &amp; Music Servers</strong><br /><br />
+      Instant search and personalized listening shelves alongside full support for Subsonic, OpenSubsonic, Navidrome, and Jellyfin servers.
+    </td>
+    <td width="33%" valign="top">
+      <strong>Studio-Grade Audio</strong><br /><br />
+      Switch between desktop <strong>MPV</strong> and <strong>Web Audio</strong> engines with a 12-band equalizer, gapless playback, crossfade, and waveform scrubbing.
+    </td>
+  </tr>
+  <tr>
+    <td width="33%" valign="top">
+      <strong>Cover-Reactive Interface</strong><br /><br />
+      Dynamic album-palette backdrops, motion covers, Butterchurn and spectrum visualizers, custom CSS themes, and clean frameless window chrome.
+    </td>
+    <td width="33%" valign="top">
+      <strong>Local Library &amp; Tags</strong><br /><br />
+      Fast local folder scanning with embedded artwork, metadata tag reading and editing, playlists, favorites, and offline-aware UI states.
+    </td>
+    <td width="33%" valign="top">
+      <strong>Desktop &amp; Remote Control</strong><br /><br />
+      Companion remote-control web app, Linux MPRIS media keys, Discord Rich Presence, DLNA casting, native tray controls, and cache monitor.
+    </td>
+  </tr>
+</table>
 
 ---
 
@@ -81,19 +112,9 @@
 | **Windows** | `NSIS Installer` · `ZIP` · `MSIX` | Native tray, taskbar controls, desktop &amp; Store packaging |
 | **Web / PWA** | Self-hosted bundle (`pnpm run build:web`) | Companion remote UI and browser playback experience |
 
-<br />
-
-<div align="center">
-  <a href="https://github.com/byarjun/OX-Music/releases">
-    <img src="https://img.shields.io/badge/Get%20the%20Latest%20Build-GitHub%20Releases-e11d48?style=for-the-badge&logo=github&logoColor=white" alt="Get the Latest Build on GitHub Releases" />
-  </a>
-</div>
-
-<br />
-
 ---
 
-## Full Feature Breakdown
+## Features
 
 | Area | Capabilities |
 | --- | --- |
@@ -138,7 +159,7 @@ pnpm run dev
 ```
 
 <details>
-<summary><strong>All Development &amp; Build Scripts</strong></summary>
+<summary><strong>Scripts</strong></summary>
 
 <br />
 
@@ -158,7 +179,7 @@ pnpm run dev
 </details>
 
 <details>
-<summary><strong>Configuration &amp; Optional Environment Variables (.env.example)</strong></summary>
+<summary><strong>Configuration (.env.example)</strong></summary>
 
 <br />
 
@@ -203,13 +224,13 @@ __tests__/      Vitest unit and integration tests
 
 ---
 
-## Community &amp; Contributing
+## Contributing
 
-Contributions, bug reports, and feature ideas are welcome!
+Contributions, bug reports, and feature ideas are welcome.
 
 - Read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a large pull request (Conventional Commits enforced via Commitlint).
 - Report security issues privately per [SECURITY.md](SECURITY.md).
-- Help keep discussions welcoming by following the [Code of Conduct](CODE_OF_CONDUCT.md).
+- Follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ---
 
@@ -223,13 +244,9 @@ OX Music is a modified fork originally derived from [Feishin](https://github.com
 
 <div align="center">
 
-<sub><strong>OX Music</strong> · Built for listeners who care about the details.</sub>
-
-<p>
-  <a href="#top">Back to top</a> ·
-  <a href="https://github.com/byarjun/OX-Music/releases">Releases</a> ·
-  <a href="https://github.com/byarjun/OX-Music/issues">Issues</a> ·
-  <a href="https://github.com/byarjun/OX-Music/discussions">Discussions</a>
-</p>
+<a href="#top">Back to top</a> ·
+<a href="https://github.com/byarjun/OX-Music/releases">Releases</a> ·
+<a href="https://github.com/byarjun/OX-Music/issues">Issues</a> ·
+<a href="https://github.com/byarjun/OX-Music/discussions">Discussions</a>
 
 </div>
