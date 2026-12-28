@@ -90,15 +90,11 @@ asarUnpack:
     - resources/**
 win:
     target:
-        - target: zip
-          arch:
-              - x64
-              - arm64
         - target: nsis
           arch:
               - x64
-              - arm64
     icon: assets/icons/icon.ico
+    artifactName: OX-Music-Setup-${version}.${ext}
 
 nsis:
     guid: b185bc47-8330-58ca-9dc3-2dcedddf862a
@@ -136,20 +132,27 @@ dmg:
 
 linux:
     target:
-        - AppImage
-        - deb
-        - tar.xz
+        - target: AppImage
+          arch:
+              - x64
+        - target: deb
+          arch:
+              - x64
     category: AudioVideo;Audio;Player
     icon: assets/icons/icon.png
     vendor: OX Music
     maintainer: OX Music <371218001+byarjun@users.noreply.github.com>
-    artifactName: OX-Music-${os}-${arch}.${ext}
+
+appImage:
+    artifactName: OX-Music-${version}.${ext}
+
+deb:
+    artifactName: ox-music_${version}_amd64.${ext}
 
 toolsets:
     appimage: '1.0.3'
 
 npmRebuild: false
-afterAllArtifactBuild: scripts/after-all-artifact-build.mjs
 publish:
     provider: github
     owner: byarjun

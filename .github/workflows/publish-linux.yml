@@ -7,11 +7,7 @@ on: workflow_dispatch
 
 jobs:
     publish:
-        runs-on: ${{ matrix.os }}
-
-        strategy:
-            matrix:
-                os: [ubuntu-latest]
+        runs-on: ubuntu-latest
 
         steps:
             - name: Checkout git repo
@@ -21,11 +17,15 @@ jobs:
               uses: pnpm/action-setup@v4
 
             - name: Install dependencies
-              run: pnpm install
+              run: pnpm install --frozen-lockfile
 
-            - name: Build and Publish releases
+            - name: Build and Publish releases (Linux x64)
               env:
                   GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+                  FEEDBACK_APPS_SCRIPT_URL: ${{ secrets.FEEDBACK_APPS_SCRIPT_URL }}
+                  LYRICS_REPORT_APPS_SCRIPT_URL: ${{ secrets.LYRICS_REPORT_APPS_SCRIPT_URL }}
+                  OX_ANALYTICS_URL: ${{ secrets.OX_ANALYTICS_URL }}
+                  OX_SENTRY_DSN: ${{ secrets.OX_SENTRY_DSN }}
               uses: nick-invision/retry@v3.0.2
               with:
                   timeout_minutes: 30
@@ -33,16 +33,4 @@ jobs:
                   retry_on: error
                   command: |
                       pnpm run publish:linux
-                  on_retry_command: pnpm cache delete
-
-            - name: Build and Publish releases (arm64)
-              env:
-                  GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-              uses: nick-invision/retry@v3.0.2
-              with:
-                  timeout_minutes: 30
-                  max_attempts: 3
-                  retry_on: error
-                  command: |
-                      pnpm run publish:linux-arm64
                   on_retry_command: pnpm cache delete

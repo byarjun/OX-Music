@@ -24,7 +24,7 @@ jobs:
             - name: Install dependencies
               run: pnpm install --frozen-lockfile
 
-            - name: Build and Publish releases (Windows)
+            - name: Build and Publish releases (Windows x64)
               if: matrix.os == 'windows-latest'
               env:
                   GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -41,7 +41,7 @@ jobs:
                       pnpm run publish:win
                   on_retry_command: pnpm cache delete
 
-            - name: Build and Publish releases (Linux)
+            - name: Build and Publish releases (Linux x64)
               if: matrix.os == 'ubuntu-latest'
               env:
                   GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -58,19 +58,27 @@ jobs:
                       pnpm run publish:linux
                   on_retry_command: pnpm cache delete
 
-            - name: Build and Publish releases (Linux ARM64)
-              if: matrix.os == 'ubuntu-latest'
+    checksums:
+        needs: publish
+        runs-on: ubuntu-latest
+        steps:
+            - name: Checkout git repo
+              uses: actions/checkout@v6
+
+            - name: Generate and upload SHA256SUMS.txt
+              shell: bash
               env:
                   GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-                  FEEDBACK_APPS_SCRIPT_URL: ${{ secrets.FEEDBACK_APPS_SCRIPT_URL }}
-                  LYRICS_REPORT_APPS_SCRIPT_URL: ${{ secrets.LYRICS_REPORT_APPS_SCRIPT_URL }}
-                  OX_ANALYTICS_URL: ${{ secrets.OX_ANALYTICS_URL }}
-                  OX_SENTRY_DSN: ${{ secrets.OX_SENTRY_DSN }}
-              uses: nick-invision/retry@v3.0.2
-              with:
-                  timeout_minutes: 30
-                  max_attempts: 3
-                  retry_on: error
-                  command: |
-                      pnpm run publish:linux-arm64
-                  on_retry_command: pnpm cache delete
+              run: |
+                  set -euo pipefail
+                  VERSION=$(node -p "require('./package.json').version")
+                  TAG="v${VERSION}"
+                  mkdir -p release-assets
+                  gh release download "$TAG" \
+                    --pattern "*.exe" \
+                    --pattern "*.AppImage" \
+                    --pattern "*.deb" \
+                    --dir release-assets
+                  (cd release-assets && sha256sum -- * | sort -k2 > SHA256SUMS.txt)
+                  cat release-assets/SHA256SUMS.txt
+                  gh release upload "$TAG" release-assets/SHA256SUMS.txt --clobber
