@@ -29,12 +29,16 @@
 
 <p>
   <a href="https://github.com/byarjun/OX-Music/releases">Releases</a> ·
-  <a href="#screenshots">Screenshots</a> ·
+  <a href="#preview">Preview</a> ·
   <a href="#highlights">Highlights</a> ·
   <a href="#quick-start">Quick Start</a> ·
   <a href="https://github.com/byarjun/OX-Music/issues">Issues</a> ·
   <a href="https://github.com/byarjun/OX-Music/discussions">Discussions</a>
 </p>
+
+<br />
+
+<img src="assets/screenshots/home.jpg" alt="OX Music Home screen" width="100%" />
 
 </div>
 
@@ -42,28 +46,18 @@
 
 ---
 
-## Screenshots
+## Preview
 
 <table>
   <tr>
-    <td align="center" width="50%">
-      <strong>Home</strong><br />
-      <img src="assets/screenshots/home.jpg" alt="OX Music Home screen" width="100%" />
-    </td>
-    <td align="center" width="50%">
-      <strong>Fullscreen Canvas Lyrics</strong><br />
-      <img src="assets/screenshots/fullscreen-lyrics.jpg" alt="OX Music Fullscreen Canvas Lyrics" width="100%" />
-    </td>
+    <td align="center" width="33%"><img src="assets/screenshots/artist.jpg" alt="Artist" width="100%" /></td>
+    <td align="center" width="33%"><img src="assets/screenshots/album.jpg" alt="Album" width="100%" /></td>
+    <td align="center" width="33%"><img src="assets/screenshots/fullscreen-lyrics.jpg" alt="Fullscreen lyrics" width="100%" /></td>
   </tr>
   <tr>
-    <td align="center" width="50%">
-      <strong>Artist Page</strong><br />
-      <img src="assets/screenshots/artist.jpg" alt="OX Music Artist page" width="100%" />
-    </td>
-    <td align="center" width="50%">
-      <strong>Album View</strong><br />
-      <img src="assets/screenshots/album.jpg" alt="OX Music Album view" width="100%" />
-    </td>
+    <td align="center"><strong>Artist</strong></td>
+    <td align="center"><strong>Album</strong></td>
+    <td align="center"><strong>Fullscreen lyrics</strong></td>
   </tr>
 </table>
 
