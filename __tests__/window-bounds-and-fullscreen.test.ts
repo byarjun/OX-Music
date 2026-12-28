@@ -154,6 +154,8 @@ describe('Desktop minimum window bounds and fullscreen lyrics sync', () => {
         expect(preloadLocalSettings).toContain("ipcRenderer.send('window-zoom-set', zoomFactor)");
         expect(preloadLocalSettings).not.toContain('LINUX_ZOOM_BASELINE');
         expect(mainIndex).toContain('computeEffectiveZoomFactor');
+        expect(mainIndex).toContain('win.webContents.getZoomFactor()');
+        expect(mainIndex).toContain('setVisualZoomLevelLimits(1, 1)');
         expect(mainIndex).toContain("ipcMain.on('window-zoom-set'");
         expect(mainIndex).toContain("screen.on('display-metrics-changed'");
     });

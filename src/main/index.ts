@@ -98,10 +98,18 @@ const syncWindowZoom = (win: BrowserWindow | null) => {
 
     const display = screen.getDisplayMatching(win.getBounds());
     const effectiveZoom = computeEffectiveZoomFactor(display.workArea, currentUserZoomPercent);
-    if (Math.abs(effectiveZoom - lastAppliedZoomFactor) > 0.001) {
+    let actualZoom = NaN;
+    try {
+        actualZoom = win.webContents.getZoomFactor();
+    } catch {
+        actualZoom = NaN;
+    }
+    const drifted = Number.isFinite(actualZoom) && Math.abs(effectiveZoom - actualZoom) > 0.001;
+    if (Math.abs(effectiveZoom - lastAppliedZoomFactor) > 0.001 || drifted) {
         lastAppliedZoomFactor = effectiveZoom;
         win.webContents.setZoomFactor(effectiveZoom);
         log.debug('Applied display zoom', {
+            actualZoom,
             effectiveZoom,
             scaleFactor: display.scaleFactor,
             userZoomPercent: currentUserZoomPercent,
@@ -648,6 +656,9 @@ async function createWindow(first = true): Promise<void> {
     screen.on('display-added', scheduleDisplayScaleSync);
     screen.on('display-removed', scheduleDisplayScaleSync);
     mainWindow.webContents.on('did-finish-load', () => {
+        if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.webContents.isDestroyed()) {
+            void mainWindow.webContents.setVisualZoomLevelLimits(1, 1);
+        }
         lastAppliedZoomFactor = -1;
         syncWindowZoom(mainWindow);
     });
@@ -757,6 +768,8 @@ async function createWindow(first = true): Promise<void> {
             }
             if (!wasFullScreen) {
                 restoreWindowAfterAutoFs();
+                lastAppliedZoomFactor = -1;
+                scheduleDisplayScaleSync();
             }
         }
     };
@@ -991,12 +1004,21 @@ async function createWindow(first = true): Promise<void> {
                 }
                 autoFullScreenFromRenderer = false;
                 restoreWindowAfterAutoFs();
+                lastAppliedZoomFactor = -1;
+                setImmediate(() => {
+                    syncWindowZoom(win);
+                });
                 scheduleDisplayScaleSync();
                 win.webContents.send('window-external-exit-fullscreen');
             }, 160);
             return;
         }
         restoreWindowAfterAutoFs();
+        lastAppliedZoomFactor = -1;
+        const win = mainWindow;
+        setImmediate(() => {
+            syncWindowZoom(win);
+        });
         scheduleDisplayScaleSync();
     });
 

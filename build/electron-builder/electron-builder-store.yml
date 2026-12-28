@@ -86,6 +86,7 @@ extraResources:
           - '!assets.d.ts'
           - '!entitlements.mac.plist'
           - '!installer.nsh'
+          - '!*.bmp'
           - '!msix/**'
           - '!screenshots/**'
 asarUnpack:

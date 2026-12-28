@@ -14,7 +14,6 @@ import { ActionIcon } from '/@/shared/components/action-icon/action-icon';
 type RightSidebarTab = 'details' | 'lyrics';
 
 const RIGHT_SIDEBAR_TAB_STORAGE_KEY = OX_STORAGE_KEYS.rightSidebarTab;
-const SIDEBAR_OPEN_MS = 350;
 const SIDEBAR_CLOSE_MS = 310;
 
 function readSavedTab(): RightSidebarTab {
@@ -56,16 +55,18 @@ export const RightSidebar = ({ visible = true }: { visible?: boolean }) => {
     }, [activeTab, handleSelectTab, isRadioActive, lyricsAvailability]);
 
     useEffect(() => {
-        if (effectiveExpanded === shouldRender) {
+        if (effectiveExpanded) {
+            // Mount right away on open so artwork and lyrics glide in with the panel instead of popping in after.
+            setShouldRender(true);
+            return undefined;
+        }
+        if (!shouldRender) {
             return undefined;
         }
 
-        const timeoutId = setTimeout(
-            () => {
-                setShouldRender(effectiveExpanded);
-            },
-            effectiveExpanded ? SIDEBAR_OPEN_MS : SIDEBAR_CLOSE_MS,
-        );
+        const timeoutId = setTimeout(() => {
+            setShouldRender(false);
+        }, SIDEBAR_CLOSE_MS);
 
         return () => {
             clearTimeout(timeoutId);

@@ -85,6 +85,7 @@ extraResources:
           - '!assets.d.ts'
           - '!entitlements.mac.plist'
           - '!installer.nsh'
+          - '!*.bmp'
           - '!screenshots/**'
 asarUnpack:
     - resources/**
@@ -100,6 +101,10 @@ nsis:
     guid: b185bc47-8330-58ca-9dc3-2dcedddf862a
     allowToChangeInstallationDirectory: true
     include: assets/installer.nsh
+    installerIcon: assets/icons/icon.ico
+    uninstallerIcon: assets/icons/icon.ico
+    installerSidebar: assets/installerSidebar.bmp
+    uninstallerSidebar: assets/installerSidebar.bmp
     oneClick: false
     shortcutName: ${productName}
     uninstallDisplayName: ${productName}

@@ -1,7 +1,7 @@
-; Best-effort single uninstall ping for OX Music Analytics (Windows NSIS only).
-; - Runs ONLY during real uninstalls (never during auto-updates).
-; - Leaves zero background processes behind.
-; - Fails silently within 3s if offline, opted out, or blocked.
+; Custom Windows NSIS installer/uninstaller behavior for OX Music.
+; - Best-effort single uninstall ping for OX Music Analytics (real uninstalls only).
+; - Optional checkbox on uninstall to completely remove all user data, settings, and caches.
+; - Leaves zero background processes behind; fails silently within 3s if offline/blocked.
 
 !macro _oxTrimCrLf _var
   ${Do}
@@ -36,6 +36,90 @@
   ${endIf}
 !macroend
 !endif
+!endif
+
+!ifdef BUILD_UNINSTALLER
+  !include "nsDialogs.nsh"
+  !include "LogicLib.nsh"
+
+  Var oxCompleteRemove
+  Var oxCompleteRemoveDialog
+  Var oxCompleteRemoveCheckbox
+
+  !macro customUnInit
+    StrCpy $oxCompleteRemove "0"
+    ClearErrors
+    ${GetParameters} $R0
+    ${GetOptions} $R0 "--delete-app-data" $R1
+    ${IfNot} ${Errors}
+      StrCpy $oxCompleteRemove "1"
+    ${EndIf}
+  !macroend
+
+  Function un.oxOptionsCreate
+    ${If} ${Silent}
+    ${OrIf} ${isUpdated}
+      Abort
+    ${EndIf}
+
+    !insertmacro MUI_HEADER_TEXT "Uninstall Options" "Choose whether to remove all OX Music files from this computer."
+    nsDialogs::Create 1018
+    Pop $oxCompleteRemoveDialog
+    ${If} $oxCompleteRemoveDialog == error
+      Abort
+    ${EndIf}
+
+    ${NSD_CreateCheckbox} 0 14u 100% 16u "Completely remove OX Music (delete all settings, playlists, cache, and data)"
+    Pop $oxCompleteRemoveCheckbox
+    ${If} $oxCompleteRemove == "1"
+      ${NSD_SetState} $oxCompleteRemoveCheckbox ${BST_CHECKED}
+    ${Else}
+      ${NSD_SetState} $oxCompleteRemoveCheckbox ${BST_UNCHECKED}
+    ${EndIf}
+
+    ${NSD_CreateLabel} 12u 34u 95% 44u "Deletes all OX Music AppData, LocalAppData, lyrics SQLite database, motion cover cache, logs, updater cache, and temp files. Leave unchecked to keep your data for future installs."
+    Pop $0
+
+    nsDialogs::Show
+  FunctionEnd
+
+  Function un.oxOptionsLeave
+    ${NSD_GetState} $oxCompleteRemoveCheckbox $0
+    ${If} $0 == ${BST_CHECKED}
+      StrCpy $oxCompleteRemove "1"
+    ${Else}
+      StrCpy $oxCompleteRemove "0"
+    ${EndIf}
+  FunctionEnd
+
+  !macro customUnWelcomePage
+    !insertmacro MUI_UNPAGE_WELCOME
+    UninstPage custom un.oxOptionsCreate un.oxOptionsLeave
+  !macroend
+
+  Function un.oxRemoveTempByPattern
+    Exch $0 ; pattern (e.g. ox-dlna-cache*)
+    Push $1
+    Push $2
+
+    FindFirst $2 $1 "$TEMP\$0"
+    ${DoWhile} $1 != ""
+      ${If} $1 != "."
+      ${AndIf} $1 != ".."
+        ${If} ${FileExists} "$TEMP\$1\*.*"
+          RMDir /r "$TEMP\$1"
+        ${Else}
+          Delete "$TEMP\$1"
+        ${EndIf}
+      ${EndIf}
+      FindNext $2 $1
+    ${Loop}
+    FindClose $2
+
+    Pop $2
+    Pop $1
+    Pop $0
+  FunctionEnd
 !endif
 
 !macro customUnInstall
@@ -83,6 +167,38 @@
       _ox_skip_ping:
       Delete "$3"
     ${EndIf}
+
+    !ifdef BUILD_UNINSTALLER
+      ${If} $oxCompleteRemove == "1"
+        RMDir /r "$APPDATA\ox-music"
+        RMDir /r "$APPDATA\OX Music"
+        RMDir /r "$APPDATA\${APP_FILENAME}"
+        !ifdef APP_PRODUCT_FILENAME
+          RMDir /r "$APPDATA\${APP_PRODUCT_FILENAME}"
+        !endif
+        !ifdef APP_PACKAGE_NAME
+          RMDir /r "$APPDATA\${APP_PACKAGE_NAME}"
+        !endif
+
+        RMDir /r "$LOCALAPPDATA\ox-music"
+        RMDir /r "$LOCALAPPDATA\OX Music"
+        RMDir /r "$LOCALAPPDATA\ox-music-updater"
+
+        Push "ox-dlna-cache*"
+        Call un.oxRemoveTempByPattern
+        Push "ox-music-diagnostics-*"
+        Call un.oxRemoveTempByPattern
+        Push "dlna-speed-*"
+        Call un.oxRemoveTempByPattern
+
+        DeleteRegKey HKCU "Software\OX Music"
+        DeleteRegKey HKCU "Software\ox-music"
+        ${If} $4 == "1"
+          DeleteRegKey HKLM "Software\OX Music"
+          DeleteRegKey HKLM "Software\ox-music"
+        ${EndIf}
+      ${EndIf}
+    !endif
 
     ${If} $4 == "1"
       SetShellVarContext all

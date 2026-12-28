@@ -10,7 +10,7 @@ import { ContextMenuController } from '/@/renderer/features/context-menu/context
 import { OnboardingHost } from '/@/renderer/features/onboarding/components/onboarding-host';
 import { prewarmFullscreenKawarp } from '/@/renderer/features/player/components/apple-music-background';
 import { prefetchSquareSource } from '/@/renderer/features/player/components/kawarp-engine';
-import { getPlaybackHistorySnapshot } from '/@/renderer/features/player/engine/playback-history';
+import { useIsRadioActive } from '/@/renderer/features/radio/hooks/use-radio-player';
 import { OfflineBanner } from '/@/renderer/features/shared/components/offline-banner';
 import { prewarmFastAverageColor } from '/@/renderer/hooks/use-fast-average-color';
 import { useGlobalImageFade } from '/@/renderer/hooks/use-global-image-fade';
@@ -19,7 +19,6 @@ import { PlayerBar } from '/@/renderer/layouts/default-layout/player-bar';
 import { WindowBar } from '/@/renderer/layouts/window-bar';
 import { useFullScreenPlayerStore, usePlayerSong } from '/@/renderer/store';
 import { useAccessDisabled } from '/@/renderer/store/access.store';
-import { FIRST_PLAY_STORAGE_KEY } from '/@/renderer/store/onboarding.store';
 import { useSettingsStore, useWindowBarStyle } from '/@/renderer/store/settings.store';
 import { resolveCoverVisuals } from '/@/renderer/utils/cover-palette';
 import { LibraryItem } from '/@/shared/types/domain-types';
@@ -44,43 +43,15 @@ interface DefaultLayoutProps {
     shell?: boolean;
 }
 
-function readHasPlayedFirstSong(hasCurrentSong: boolean): boolean {
-    try {
-        if (localStorage.getItem(FIRST_PLAY_STORAGE_KEY) === '1') {
-            return true;
-        }
-        if (hasCurrentSong || Object.keys(getPlaybackHistorySnapshot().statsById).length > 0) {
-            localStorage.setItem(FIRST_PLAY_STORAGE_KEY, '1');
-            return true;
-        }
-        return false;
-    } catch {
-        return true;
-    }
-}
-
 export const DefaultLayout = ({ shell }: DefaultLayoutProps) => {
     useGlobalImageFade();
     const windowBarStyle = useWindowBarStyle();
     const currentSong = usePlayerSong();
+    const isRadioActive = useIsRadioActive();
     const accessDisabled = useAccessDisabled();
-    const [hasPlayedFirstSong, setHasPlayedFirstSong] = useState(() =>
-        readHasPlayedFirstSong(Boolean(currentSong)),
-    );
-
-    useEffect(() => {
-        if (hasPlayedFirstSong || !currentSong) {
-            return;
-        }
-        setHasPlayedFirstSong(true);
-        try {
-            localStorage.setItem(FIRST_PLAY_STORAGE_KEY, '1');
-        } catch {
-            // Ignore storage unavailability
-        }
-    }, [currentSong, hasPlayedFirstSong]);
-
-    const chromeRevealed = shell ? true : hasPlayedFirstSong && !accessDisabled;
+    const hasActiveMedia = Boolean(currentSong) || isRadioActive;
+    // Keep player bar and right sidebar hidden until a song or radio stream is actually active.
+    const chromeRevealed = shell ? true : hasActiveMedia && !accessDisabled;
     const [clearanceApplied, setClearanceApplied] = useState(chromeRevealed);
 
     useEffect(() => {

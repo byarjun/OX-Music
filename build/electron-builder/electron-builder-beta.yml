@@ -86,6 +86,7 @@ extraResources:
           - '!assets.d.ts'
           - '!entitlements.mac.plist'
           - '!installer.nsh'
+          - '!*.bmp'
           - '!screenshots/**'
 asarUnpack:
     - resources/**
@@ -101,6 +102,10 @@ nsis:
     allowToChangeInstallationDirectory: true
     differentialPackage: true
     include: assets/installer.nsh
+    installerIcon: assets/icons/icon.ico
+    uninstallerIcon: assets/icons/icon.ico
+    installerSidebar: assets/installerSidebar.bmp
+    uninstallerSidebar: assets/installerSidebar.bmp
     oneClick: false
     shortcutName: ${productName}
     uninstallDisplayName: ${productName}
