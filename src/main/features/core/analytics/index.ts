@@ -8,6 +8,7 @@ export interface AnalyticsClientDeps {
     baseUrl: string;
     fetchImpl?: typeof fetch;
     logDebug?: (message: string, meta?: Record<string, unknown>) => void;
+    logInfo?: (message: string, meta?: Record<string, unknown>) => void;
     logWarn?: (message: string, meta?: Record<string, unknown>) => void;
     now?: () => number;
     onAccessChange?: (state: { accessDisabled: boolean; publicHandle: null | string }) => void;
@@ -65,6 +66,7 @@ export function createAnalyticsClient(deps: AnalyticsClientDeps) {
     const getNow = deps.now ?? (() => Date.now());
     const getOsInfo = deps.osInfo ?? resolveAnalyticsOsInfo;
     const logDebug = deps.logDebug ?? (() => {});
+    const logInfo = deps.logInfo ?? (() => {});
     const logWarn = deps.logWarn ?? (() => {});
     const onAccessChange = deps.onAccessChange ?? (() => {});
     const onCredentialsChange = deps.onCredentialsChange ?? (() => {});
@@ -312,15 +314,29 @@ export function createAnalyticsClient(deps: AnalyticsClientDeps) {
                 return false;
             }
             deps.store.set(ANALYTICS_STORE_KEYS.deviceToken, data.deviceToken);
-            if (data.publicHandle) {
-                setPublicHandle(data.publicHandle);
+            const handle = data.publicHandle || res.headers.get('x-public-handle');
+            if (handle) {
+                setPublicHandle(handle);
+            }
+            const remoteDisabled = res.headers.get('x-access-disabled');
+            if (remoteDisabled === '1' || remoteDisabled === '0') {
+                setAccessDisabled(remoteDisabled === '1');
             }
             syncUninstallMarker();
-            const nextSec = clampHeartbeatSec(data.nextHeartbeatSec);
+            const nextSec = clampHeartbeatSec(
+                data.nextHeartbeatSec ?? res.headers.get('x-heartbeat-interval'),
+            );
             if (nextSec !== null && nextSec !== heartbeatIntervalSec) {
                 heartbeatIntervalSec = nextSec;
                 syncHeartbeatTimer();
             }
+            logInfo('Analytics registered', {
+                appVersion: deps.appVersion,
+                os: osMeta.os,
+                osVersion: osMeta.osVersion,
+                publicHandle: getStoredPublicHandle(),
+                status: res.status,
+            });
             const nowMs = getNow();
             lastSent = {
                 dayUtc: new Date(nowMs).toISOString().slice(0, 10),
@@ -486,6 +502,11 @@ export function createAnalyticsClient(deps: AnalyticsClientDeps) {
                     nickname,
                     sentAt: getNow(),
                 };
+                logInfo('Analytics ping sent', {
+                    event,
+                    isPlaying: playingState,
+                    status: res.status,
+                });
                 recordSuccess();
             }
         } finally {

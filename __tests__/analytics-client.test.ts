@@ -395,4 +395,66 @@ describe('OX Music Analytics desktop client', () => {
         expect(calls.some((c) => c.url.endsWith('/v1/register'))).toBe(true);
         expect(calls.at(-1)?.body.isPlaying).toBe(true);
     });
+
+    it('applies access headers on /v1/register and emits redacted info logs', async () => {
+        const store = createMemoryStore();
+        const accessEvents: Array<{ accessDisabled: boolean; publicHandle: null | string }> = [];
+        const infoLogs: Array<{ message: string; meta?: Record<string, unknown> }> = [];
+        const token = 'z'.repeat(64);
+        const fetchMock = vi.fn(async (url: string | URL) => {
+            if (String(url).endsWith('/v1/register')) {
+                return new Response(
+                    JSON.stringify({
+                        deviceToken: token,
+                        ok: true,
+                    }),
+                    {
+                        headers: {
+                            'x-access-disabled': '1',
+                            'x-public-handle': 'ox-abcdef12',
+                        },
+                        status: 201,
+                    },
+                );
+            }
+            return new Response(null, {
+                headers: {
+                    'x-access-disabled': '0',
+                    'x-public-handle': 'ox-abcdef12',
+                },
+                status: 204,
+            });
+        });
+
+        const client = createAnalyticsClient({
+            appVersion: '1.0.0',
+            baseUrl: 'https://analytics.example.com',
+            fetchImpl: fetchMock as unknown as typeof fetch,
+            logInfo: (message, meta) => {
+                infoLogs.push({ message, meta });
+            },
+            onAccessChange: (state) => {
+                accessEvents.push(state);
+            },
+            osInfo: () => ({ os: 'Linux', osVersion: 'Ubuntu 26.10' }),
+            store,
+        });
+
+        await client.setEnabled(true);
+        expect(store.get(ANALYTICS_STORE_KEYS.accessDisabled)).toBe(true);
+        expect(store.get(ANALYTICS_STORE_KEYS.publicHandle)).toBe('ox-abcdef12');
+        expect(accessEvents.some((e) => e.accessDisabled && e.publicHandle === 'ox-abcdef12')).toBe(
+            true,
+        );
+
+        client.setPlaying(true);
+        await vi.advanceTimersByTimeAsync(5_000);
+        expect(store.get(ANALYTICS_STORE_KEYS.accessDisabled)).toBe(false);
+        expect(infoLogs.some((l) => l.message === 'Analytics registered')).toBe(true);
+        expect(infoLogs.some((l) => l.message === 'Analytics ping sent')).toBe(true);
+        const serialized = JSON.stringify(infoLogs);
+        expect(serialized).not.toContain(token);
+        expect(serialized).not.toContain('analytics.example.com');
+        expect(serialized).not.toContain(String(store.get(ANALYTICS_STORE_KEYS.installId)));
+    });
 });

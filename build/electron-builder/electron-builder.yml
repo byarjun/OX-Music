@@ -153,6 +153,7 @@ appImage:
 
 deb:
     artifactName: ox-music_${version}_amd64.${ext}
+    afterRemove: build/linux/after-remove.tpl
 
 toolsets:
     appimage: '1.0.3'

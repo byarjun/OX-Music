@@ -101,6 +101,14 @@ export function isNewerBetaVersion(candidate: string, current: string): boolean 
     return false;
 }
 
+export function resolveUpdateWsChannel(isBetaBuild: boolean): 'beta' | 'latest' {
+    return isBetaBuild ? 'beta' : 'latest';
+}
+
+export function shouldHandleReleasePush(isBetaBuild: boolean, disableAutoUpdate: boolean): boolean {
+    return isBetaBuild && !disableAutoUpdate;
+}
+
 export function toUpdateWsUrl(
     baseUrl: string,
     channel: 'beta' | 'latest' = 'beta',
@@ -144,6 +152,8 @@ export const useCheckForUpdates = () => {
     const lastPushVersionRef = useRef<string>('');
     const currentVersionRef = useRef(state.currentVersion);
     currentVersionRef.current = state.currentVersion;
+    const disableAutoUpdateRef = useRef(disableAutoUpdate);
+    disableAutoUpdateRef.current = disableAutoUpdate;
 
     const query = useGithubLatestRelease({
         enabled: !IS_BETA_BUILD && !isWindowsStoreBuild,
@@ -200,17 +210,12 @@ export const useCheckForUpdates = () => {
     }, [isWindowsStoreBuild]);
 
     useEffect(() => {
-        if (
-            !accessLoaded ||
-            !IS_BETA_BUILD ||
-            !isElectron() ||
-            disableAutoUpdate ||
-            isWindowsStoreBuild
-        ) {
+        if (!accessLoaded || !isElectron() || isWindowsStoreBuild) {
             return undefined;
         }
 
-        const wsUrl = toUpdateWsUrl(compiledAnalyticsUrl, 'beta', publicHandle);
+        const wsChannel = resolveUpdateWsChannel(IS_BETA_BUILD);
+        const wsUrl = toUpdateWsUrl(compiledAnalyticsUrl, wsChannel, publicHandle);
         if (!wsUrl || typeof WebSocket === 'undefined') {
             return undefined;
         }
@@ -218,6 +223,7 @@ export const useCheckForUpdates = () => {
         let disposed = false;
         let ws: null | WebSocket = null;
         let reconnectAttempt = 0;
+        let hasConnectedOnce = false;
         let reconnectTimer: null | ReturnType<typeof setTimeout> = null;
         let pingTimer: null | ReturnType<typeof setInterval> = null;
         let pushCheckTimer: null | ReturnType<typeof setTimeout> = null;
@@ -297,7 +303,21 @@ export const useCheckForUpdates = () => {
 
             socket.addEventListener('open', () => {
                 if (disposed || ws !== socket) return;
+                const isReconnect = hasConnectedOnce;
+                hasConnectedOnce = true;
                 reconnectAttempt = 0;
+                if (isReconnect && window.api?.utils?.checkAnalyticsAccess) {
+                    void window.api.utils
+                        .checkAnalyticsAccess()
+                        .then((next) => {
+                            if (!disposed) {
+                                useAccessStore.getState().setAccessState(next);
+                            }
+                        })
+                        .catch(() => {
+                            // Best-effort refresh after reconnecting
+                        });
+                }
                 if (!isHidden()) {
                     pingTimer = setInterval(() => {
                         if (socket.readyState === WebSocket.OPEN && isOnline() && !isHidden()) {
@@ -313,7 +333,11 @@ export const useCheckForUpdates = () => {
                 }
                 try {
                     const parsed = JSON.parse(event.data) as ReleasePushMessage;
-                    if (parsed.type === 'release' && typeof parsed.version === 'string') {
+                    if (
+                        parsed.type === 'release' &&
+                        typeof parsed.version === 'string' &&
+                        shouldHandleReleasePush(IS_BETA_BUILD, disableAutoUpdateRef.current)
+                    ) {
                         handleReleasePush(parsed.version);
                     } else if (parsed.type === 'access' && typeof parsed.disabled === 'boolean') {
                         window.api.utils?.setAnalyticsAccessFromPush?.(parsed.disabled);
@@ -396,7 +420,7 @@ export const useCheckForUpdates = () => {
                 ws = null;
             }
         };
-    }, [accessLoaded, checkForUpdates, disableAutoUpdate, isWindowsStoreBuild, publicHandle]);
+    }, [accessLoaded, checkForUpdates, isWindowsStoreBuild, publicHandle]);
 
     return query;
 };

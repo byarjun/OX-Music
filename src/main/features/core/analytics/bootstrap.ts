@@ -33,8 +33,11 @@ function broadcastAccessState(state: {
     }
 }
 
-function writeWindowsUninstallMarker(creds: AnalyticsUninstallCredentials | null): void {
-    if (process.platform !== 'win32') {
+function writeUninstallMarker(creds: AnalyticsUninstallCredentials | null): void {
+    if (process.platform !== 'win32' && process.platform !== 'linux') {
+        return;
+    }
+    if (process.platform === 'linux' && !app.isPackaged) {
         return;
     }
     try {
@@ -48,6 +51,7 @@ function writeWindowsUninstallMarker(creds: AnalyticsUninstallCredentials | null
         const url = creds.baseUrl.replace(/\/+$/, '');
         if (
             !SAFE_URL_RE.test(url) ||
+            (process.platform === 'linux' && !url.startsWith('https://')) ||
             url.includes('"') ||
             url.includes('&') ||
             !SAFE_UUID_RE.test(creds.installId) ||
@@ -55,8 +59,15 @@ function writeWindowsUninstallMarker(creds: AnalyticsUninstallCredentials | null
         ) {
             return;
         }
+        const eol = process.platform === 'win32' ? '\r\n' : '\n';
         fs.mkdirSync(path.dirname(markerPath), { recursive: true });
-        fs.writeFileSync(markerPath, `${url}\r\n${creds.installId}\r\n${creds.token}\r\n`, 'utf8');
+        fs.writeFileSync(markerPath, `${url}${eol}${creds.installId}${eol}${creds.token}${eol}`, {
+            encoding: 'utf8',
+            mode: process.platform === 'linux' ? 0o600 : undefined,
+        });
+        if (process.platform === 'linux') {
+            fs.chmodSync(markerPath, 0o600);
+        }
     } catch {
         // Never block app startup or playback on optional uninstall marker I/O
     }
@@ -69,11 +80,14 @@ const analyticsClient = createAnalyticsClient({
     logDebug: (message, meta) => {
         log.debug(message, meta);
     },
+    logInfo: (message, meta) => {
+        log.info(message, meta);
+    },
     logWarn: (message, meta) => {
         log.warn(message, meta);
     },
     onAccessChange: broadcastAccessState,
-    onCredentialsChange: writeWindowsUninstallMarker,
+    onCredentialsChange: writeUninstallMarker,
     store: {
         delete: (key) => store.delete(key),
         get: (key) => store.get(key),

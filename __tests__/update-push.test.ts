@@ -23,6 +23,8 @@ vi.mock('/@/renderer/utils/logger', () => ({
 import {
     closeWebSocketSafely,
     isNewerBetaVersion,
+    resolveUpdateWsChannel,
+    shouldHandleReleasePush,
     toUpdateWsUrl,
 } from '../src/renderer/hooks/use-check-for-updates';
 
@@ -53,6 +55,15 @@ describe('update push helpers', () => {
         );
         expect(toUpdateWsUrl('', 'beta')).toBeNull();
         expect(toUpdateWsUrl('ftp://example.com', 'beta')).toBeNull();
+    });
+
+    it('selects WebSocket channel and gates release push handling by build/auto-update flags', () => {
+        expect(resolveUpdateWsChannel(true)).toBe('beta');
+        expect(resolveUpdateWsChannel(false)).toBe('latest');
+        expect(shouldHandleReleasePush(true, false)).toBe(true);
+        expect(shouldHandleReleasePush(false, false)).toBe(false);
+        expect(shouldHandleReleasePush(true, true)).toBe(false);
+        expect(shouldHandleReleasePush(false, true)).toBe(false);
     });
 
     it('closes CONNECTING WebSockets only after open to avoid handshake warnings', () => {
