@@ -56,45 +56,45 @@
     ${EndIf}
   !macroend
 
-  Function un.oxOptionsCreate
-    ${If} ${Silent}
-    ${OrIf} ${isUpdated}
-      Abort
-    ${EndIf}
-
-    !insertmacro MUI_HEADER_TEXT "Uninstall Options" "Choose whether to remove all OX Music files from this computer."
-    nsDialogs::Create 1018
-    Pop $oxCompleteRemoveDialog
-    ${If} $oxCompleteRemoveDialog == error
-      Abort
-    ${EndIf}
-
-    ${NSD_CreateCheckbox} 0 14u 100% 16u "Completely remove OX Music (delete all settings, playlists, cache, and data)"
-    Pop $oxCompleteRemoveCheckbox
-    ${If} $oxCompleteRemove == "1"
-      ${NSD_SetState} $oxCompleteRemoveCheckbox ${BST_CHECKED}
-    ${Else}
-      ${NSD_SetState} $oxCompleteRemoveCheckbox ${BST_UNCHECKED}
-    ${EndIf}
-
-    ${NSD_CreateLabel} 12u 34u 95% 44u "Deletes all OX Music AppData, LocalAppData, lyrics SQLite database, motion cover cache, logs, updater cache, and temp files. Leave unchecked to keep your data for future installs."
-    Pop $0
-
-    nsDialogs::Show
-  FunctionEnd
-
-  Function un.oxOptionsLeave
-    ${NSD_GetState} $oxCompleteRemoveCheckbox $0
-    ${If} $0 == ${BST_CHECKED}
-      StrCpy $oxCompleteRemove "1"
-    ${Else}
-      StrCpy $oxCompleteRemove "0"
-    ${EndIf}
-  FunctionEnd
-
   !macro customUnWelcomePage
     !insertmacro MUI_UNPAGE_WELCOME
     UninstPage custom un.oxOptionsCreate un.oxOptionsLeave
+
+    Function un.oxOptionsCreate
+      ${If} ${Silent}
+      ${OrIf} ${isUpdated}
+        Abort
+      ${EndIf}
+
+      !insertmacro MUI_HEADER_TEXT "Uninstall Options" "Choose whether to remove all OX Music files from this computer."
+      nsDialogs::Create 1018
+      Pop $oxCompleteRemoveDialog
+      ${If} $oxCompleteRemoveDialog == error
+        Abort
+      ${EndIf}
+
+      ${NSD_CreateCheckbox} 0 14u 100% 16u "Completely remove OX Music (delete all settings, playlists, cache, and data)"
+      Pop $oxCompleteRemoveCheckbox
+      ${If} $oxCompleteRemove == "1"
+        ${NSD_SetState} $oxCompleteRemoveCheckbox ${BST_CHECKED}
+      ${Else}
+        ${NSD_SetState} $oxCompleteRemoveCheckbox ${BST_UNCHECKED}
+      ${EndIf}
+
+      ${NSD_CreateLabel} 12u 34u 95% 44u "Deletes all OX Music AppData, LocalAppData, lyrics SQLite database, motion cover cache, logs, updater cache, and temp files. Leave unchecked to keep your data for future installs."
+      Pop $0
+
+      nsDialogs::Show
+    FunctionEnd
+
+    Function un.oxOptionsLeave
+      ${NSD_GetState} $oxCompleteRemoveCheckbox $0
+      ${If} $0 == ${BST_CHECKED}
+        StrCpy $oxCompleteRemove "1"
+      ${Else}
+        StrCpy $oxCompleteRemove "0"
+      ${EndIf}
+    FunctionEnd
   !macroend
 
   Function un.oxRemoveTempByPattern
