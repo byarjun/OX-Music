@@ -4,6 +4,7 @@
 *.jpg   binary
 *.jpeg  binary
 *.ico   binary
+*.bmp   binary
 *.icns  binary
 *.webp  binary
 *.eot   binary
