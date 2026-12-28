@@ -1,0 +1,14 @@
+export { BetterLyricsQQProvider } from './betterlyrics-qq.provider';
+export { BetterLyricsProvider } from './betterlyrics.provider';
+export { BiniLyricsProvider } from './binilyrics.provider';
+export { KuGouProvider } from './kugou.provider';
+export { LocalFileProvider } from './local.provider';
+export { LrcLibProvider } from './lrclib.provider';
+export { NetEaseProvider } from './netease.provider';
+export { PaxsenixProvider } from './paxsenix.provider';
+export { QQMusicProvider } from './qqmusic.provider';
+export { SimpMusicProvider } from './simpmusic.provider';
+export { SpicyLyricsProvider } from './spicylyrics.provider';
+export { UnisonProvider } from './unison.provider';
+export { YouLyPlusProvider } from './youlyplus.provider';
+export { YouTubeProvider, YouTubeSubtitleProvider } from './youtube.provider';

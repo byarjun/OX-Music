@@ -1,0 +1,5 @@
+provider: github
+owner: byarjun
+repo: OX-Music
+channel: beta
+updaterCacheDirName: ox-music-updater

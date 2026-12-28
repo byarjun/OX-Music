@@ -1,0 +1,82 @@
+.karaoke-line {
+    width: 100%;
+    max-width: 100%;
+    padding: 0 1rem;
+    font-weight: 700;
+    line-height: 1.25;
+    color: var(--theme-colors-foreground);
+    letter-spacing: -0.015em;
+    word-break: normal;
+    overflow-wrap: break-word;
+    opacity: var(--lyric-opacity, 0.35);
+    filter: blur(1.5px);
+    transform: scale(var(--lyric-scale, 0.96));
+    transform-origin: var(--lyric-scale-origin, left) center;
+    transition:
+        filter 0.45s cubic-bezier(0.16, 1, 0.3, 1),
+        opacity 0.45s cubic-bezier(0.16, 1, 0.3, 1),
+        transform 0.45s cubic-bezier(0.16, 1, 0.3, 1);
+    will-change: opacity, transform, filter;
+}
+
+.karaoke-line:global(.lyrics-line-active),
+.karaoke-line:global(.lyrics-line-animating),
+.karaoke-line:global(.lyrics-line-pre-animating) {
+    opacity: 1 !important;
+    filter: blur(0) !important;
+    transform: scale(1.02);
+}
+
+.karaoke-line:hover {
+    opacity: 0.85 !important;
+    filter: blur(0) !important;
+}
+
+.karaoke-line:global(.lyrics-line-animating) {
+    transition-delay: var(--karaoke-anim-delay, 0s);
+}
+
+.karaoke-line:global(.synchronized) {
+    cursor: pointer;
+}
+
+.karaoke-word {
+    display: inline;
+}
+
+.overlay-line {
+    display: block;
+    max-width: 100%;
+    font-size: 0.8em;
+    font-weight: 600;
+    overflow-wrap: break-word;
+    white-space: normal;
+}
+
+.translation-line {
+    display: block;
+    max-width: 100%;
+    font-size: 0.85em;
+    font-weight: 500;
+    overflow-wrap: break-word;
+    white-space: normal;
+}
+
+.agent-line {
+    width: 100%;
+    max-width: 100%;
+    text-align: inherit;
+}
+
+.agent-text {
+    display: block;
+    width: 100%;
+    max-width: 100%;
+    overflow-wrap: break-word;
+    white-space: normal;
+}
+
+:global(:root[data-visual-effects='off']) .karaoke-line {
+    filter: none !important;
+    will-change: opacity, transform;
+}

@@ -1,0 +1,13 @@
+.container {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    height: 52px;
+    -webkit-app-region: drag;
+
+    button,
+    input,
+    [role="button"] {
+        -webkit-app-region: no-drag;
+    }
+}

@@ -1,0 +1,89 @@
+.blobs-stage {
+    position: relative;
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: clamp(164px, min(22cqi, 28dvh), 296px);
+    height: clamp(156px, min(20cqi, 26dvh), 282px);
+    contain: strict;
+    overflow: hidden;
+    pointer-events: none;
+    user-select: none;
+    transform: translateZ(0);
+}
+
+.blob {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    box-sizing: border-box;
+    pointer-events: none;
+    transform: translate(-50%, -50%) scale(0.9);
+    will-change: transform, opacity;
+}
+
+.blob-canvas {
+    position: absolute;
+    top: -16px;
+    left: -16px;
+    display: block;
+    width: calc(100% + 32px);
+    height: calc(100% + 32px);
+    pointer-events: none;
+}
+
+.blob0 {
+    --ring-width: 9.5px;
+
+    z-index: 3;
+    width: clamp(48px, min(6.3cqi, 8.2dvh), 84px);
+    height: clamp(48px, min(6.3cqi, 8.2dvh), 84px);
+    opacity: 0.96;
+}
+
+.blob1 {
+    --ring-width: 9.5px;
+
+    z-index: 2;
+    width: clamp(85px, min(11.2cqi, 14.6dvh), 148px);
+    height: clamp(85px, min(11.2cqi, 14.6dvh), 148px);
+    opacity: 0.92;
+}
+
+.blob2 {
+    --ring-width: 8.5px;
+
+    z-index: 1;
+    width: clamp(123px, min(16.1cqi, 20.8dvh), 212px);
+    height: clamp(123px, min(16.1cqi, 20.8dvh), 212px);
+    opacity: 0.88;
+}
+
+@media (width <= 700px) {
+    .blobs-stage {
+        width: 196px;
+        height: 196px;
+    }
+
+    .blob0 {
+        --ring-width: 8px;
+
+        width: 57px;
+        height: 57px;
+    }
+
+    .blob1 {
+        --ring-width: 8px;
+
+        width: 102px;
+        height: 102px;
+    }
+
+    .blob2 {
+        --ring-width: 7px;
+
+        width: 148px;
+        height: 148px;
+    }
+}

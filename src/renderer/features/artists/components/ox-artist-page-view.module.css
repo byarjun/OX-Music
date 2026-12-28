@@ -1,0 +1,1140 @@
+/* stylelint-disable selector-class-pattern */
+
+@keyframes artist-content-reveal {
+    from {
+        opacity: 0;
+    }
+
+    to {
+        opacity: 1;
+    }
+}
+
+.container {
+    position: relative;
+    z-index: 0;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    gap: clamp(24px, 3cqi, 36px);
+    width: 100%;
+    padding: 0 0 var(--floating-player-clearance, 120px);
+    container-name: ox-artist;
+    container-type: inline-size;
+    animation: artist-content-reveal 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.heroBackdrop {
+    position: absolute;
+    top: 0;
+    right: 0;
+    left: 0;
+    z-index: 0;
+    height: clamp(320px, min(46cqi, 58dvh), 600px);
+    overflow: hidden;
+    pointer-events: none;
+}
+
+.heroBackdrop .heroStaticFill {
+    height: 100%;
+}
+
+/* 1. Apple Music-Inspired Cinematic Artist Hero Section */
+.hero {
+    position: relative;
+    z-index: 1;
+    box-sizing: border-box;
+    width: 100%;
+    height: clamp(250px, min(38cqi, 48dvh), 470px);
+    contain: layout paint;
+    container-type: inline-size;
+    overflow: hidden;
+    background-color: transparent;
+    border-radius: 0;
+}
+
+@container ox-artist (width <= 680px) {
+    .heroBackdrop {
+        height: clamp(290px, 50dvh, 480px);
+    }
+
+    .hero {
+        height: clamp(240px, 44dvh, 380px);
+    }
+}
+
+.heroFavoriteBtn {
+    position: absolute;
+    top: 18px;
+    right: 24px;
+    z-index: 4;
+    display: inline-flex;
+    gap: 8px;
+    align-items: center;
+    justify-content: center;
+    height: 36px;
+    padding: 0 16px;
+    font-size: 0.85rem;
+    font-weight: 600;
+    line-height: 1;
+    color: #fff;
+    cursor: pointer;
+    user-select: none;
+    background: rgb(16 16 20 / 72%);
+    border: 1px solid rgb(255 255 255 / 18%);
+    border-radius: 9999px;
+    transition:
+        background-color 0.14s ease,
+        border-color 0.14s ease,
+        color 0.14s ease;
+}
+
+.heroFavoriteBtn:hover {
+    background: rgb(16 16 20 / 88%);
+}
+
+.heroFavoriteBtnActive {
+    color: var(--theme-colors-primary, #fa2d48);
+    border-color: rgb(255 41 87 / 52%);
+}
+
+.heroForeground {
+    position: relative;
+    z-index: 2;
+    box-sizing: border-box;
+    display: flex;
+    gap: clamp(20px, 5cqi, 84px);
+    align-items: center;
+    width: 100%;
+    height: 100%;
+    padding: clamp(16px, 2.6cqi, 24px)
+        clamp(20px, max(5cqi, calc((100% - 1960px) / 2)), 24vw)
+        clamp(26px, 4.5dvh, 48px)
+        clamp(20px, max(6.2cqi, calc((100% - 1960px) / 2)), 24vw);
+    pointer-events: none;
+}
+
+.heroAvatarSlot {
+    flex-shrink: 0;
+    width: clamp(144px, min(25cqi, 34dvh), 350px);
+    height: clamp(144px, min(25cqi, 34dvh), 350px);
+    aspect-ratio: 1 / 1;
+    user-select: none;
+    transform: translateZ(0);
+}
+
+.heroArtistName {
+    display: -webkit-box;
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    font-family: Inter, var(--theme-content-font-family), system-ui, sans-serif;
+    font-size: clamp(2.2rem, 7.2cqi, 6.8rem);
+    font-weight: 800;
+    line-height: 1.08;
+    color: #fff;
+    text-align: center;
+    letter-spacing: -0.03em;
+    text-wrap: balance;
+    overflow-wrap: anywhere;
+    user-select: none;
+    filter: drop-shadow(0 4px 18px rgb(0 0 0 / 34%));
+    transform: translateZ(0);
+}
+
+.heroArtistNameMedium {
+    font-size: clamp(1.75rem, 5.4cqi, 4.9rem);
+}
+
+.heroArtistNameLong {
+    font-size: clamp(1.35rem, 4cqi, 3.6rem);
+}
+
+@container (width <= 600px) {
+    .heroForeground {
+        flex-direction: column;
+        gap: 14px;
+        justify-content: center;
+        padding: 18px 20px 28px;
+    }
+
+    .heroAvatarSlot {
+        width: clamp(128px, min(32cqi, 24dvh), 196px);
+        height: clamp(128px, min(32cqi, 24dvh), 196px);
+    }
+
+    .heroArtistName {
+        flex: none;
+        width: 100%;
+        -webkit-line-clamp: 2;
+        font-size: clamp(1.55rem, 6.8cqi, 2.75rem);
+    }
+
+    .heroArtistNameMedium {
+        font-size: clamp(1.35rem, 5.6cqi, 2.2rem);
+    }
+
+    .heroArtistNameLong {
+        font-size: clamp(1.15rem, 4.8cqi, 1.8rem);
+    }
+}
+
+/* Sections Structure & Headings */
+.sectionBlock {
+    position: relative;
+    z-index: 1;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    padding: 0 clamp(16px, max(2.4cqi, calc((100% - 1960px) / 2)), 24vw);
+}
+
+.hero + .sectionBlock {
+    z-index: 2;
+    margin-top: calc(-1 * clamp(16px, min(3cqi, 4dvh), 40px));
+}
+
+@container ox-artist (width <= 680px) {
+    .hero + .sectionBlock {
+        margin-top: -16px;
+    }
+}
+
+.sectionHeader {
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    padding: 0 4px;
+    margin-bottom: 16px;
+}
+
+.sectionTitleGroup {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    cursor: pointer;
+}
+
+.sectionTitle {
+    margin: 0;
+    font-size: 1.55rem;
+    font-weight: 750;
+    line-height: 1.2;
+    color: var(--theme-colors-foreground, #f5f5f7);
+    letter-spacing: -0.025em;
+}
+
+.topSongsTitle {
+    font-size: 1.72rem;
+}
+
+.sectionHeaderActions {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+}
+
+.carouselControls {
+    display: inline-flex;
+    flex-shrink: 0;
+    gap: 6px;
+    align-items: center;
+}
+
+.carouselControlButton {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    color: var(--theme-colors-foreground-muted, #9b9ba8);
+    cursor: pointer;
+    background: var(--theme-colors-surface, #202028);
+    border: 1px solid rgb(255 255 255 / 7%);
+    border-radius: 99px;
+    transition:
+        color 140ms ease,
+        background-color 140ms ease,
+        border-color 140ms ease,
+        opacity 140ms ease;
+
+    @mixin light {
+        background: #ebebf0;
+        border-color: rgb(0 0 0 / 7%);
+    }
+
+    &:hover:not(:disabled) {
+        color: var(--theme-colors-foreground, #f4f4f6);
+        background: rgb(255 255 255 / 12%);
+
+        @mixin light {
+            background: #dedee6;
+        }
+    }
+
+    &:focus-visible {
+        outline: none;
+        box-shadow: 0 0 0 2px var(--theme-colors-primary, #ff2957);
+    }
+
+    &:disabled {
+        cursor: default;
+        opacity: 0.32;
+    }
+}
+
+.showMoreBtn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 2px 0;
+    font-size: 0.85rem;
+    font-weight: 600;
+    line-height: 1.2;
+    color: var(--theme-colors-foreground-muted, #a1a1aa);
+    text-transform: none;
+    letter-spacing: 0.01em;
+    text-decoration: none;
+    text-underline-offset: 4px;
+    cursor: pointer;
+    background: transparent;
+    border: none;
+    transition: color 0.15s ease;
+}
+
+.showMoreBtn:hover,
+.showMoreBtn:focus-visible {
+    color: var(--theme-colors-foreground, #f5f5f7);
+    text-decoration: underline;
+}
+
+/* 2. Top Songs List (Straight Box Grid + Cover Playing Equalizer) */
+.topSongsList {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0 28px;
+    width: 100%;
+}
+
+.topSongsListSingle {
+    grid-template-columns: minmax(0, 1fr);
+}
+
+.topSongsCol {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    min-width: 0;
+}
+
+@container ox-artist (width <= 900px) {
+    .topSongsList {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 0;
+    }
+}
+
+.topSongRow {
+    position: relative;
+    box-sizing: border-box;
+    display: grid;
+    grid-template-columns: 28px 46px minmax(0, 1fr) auto;
+    gap: 12px;
+    align-items: center;
+    height: 62px;
+    padding: 0 10px;
+    cursor: pointer;
+    user-select: none;
+    background: transparent;
+    border-bottom: 1px solid rgb(255 255 255 / 8%);
+    border-radius: 0;
+    transition: background-color 0.14s ease;
+}
+
+.topSongRow:first-child {
+    border-top: 1px solid rgb(255 255 255 / 8%);
+}
+
+@container ox-artist (width <= 900px) {
+    .topSongsCol:not(:first-child) .topSongRow:first-child {
+        border-top: none;
+    }
+}
+
+@container ox-artist (width <= 680px) {
+    .topSongRow {
+        grid-template-columns: 24px 40px minmax(0, 1fr) auto;
+        gap: 10px;
+        height: 56px;
+        padding: 0 8px;
+    }
+}
+
+.topSongRow:hover {
+    background-color: rgb(255 255 255 / 7%);
+}
+
+.topSongActive {
+    background-color: transparent;
+}
+
+.topSongActive:hover {
+    background-color: rgb(255 255 255 / 7%);
+}
+
+.topSongIndex {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    font-size: 0.88rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    color: rgb(255 255 255 / 48%);
+    text-align: center;
+}
+
+@container ox-artist (width <= 680px) {
+    .topSongIndex {
+        width: 24px;
+        height: 24px;
+        font-size: 0.84rem;
+    }
+}
+
+.topSongIndexNumber {
+    display: block;
+}
+
+.topSongIndexPlay {
+    display: none;
+    color: #fff;
+}
+
+.topSongRow:hover .topSongIndexNumber {
+    display: none;
+}
+
+.topSongRow:hover .topSongIndexPlay {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.topSongActive .topSongIndex,
+.topSongActive .topSongIndexPlay {
+    color: var(--theme-colors-primary, #fa2d48);
+}
+
+.topSongThumbWrap {
+    position: relative;
+    flex-shrink: 0;
+    width: 46px;
+    height: 46px;
+    overflow: hidden;
+    background-color: rgb(255 255 255 / 6%);
+    border-radius: 4px;
+    box-shadow: 0 2px 8px rgb(0 0 0 / 30%);
+
+    &::after {
+        position: absolute;
+        inset: 0;
+        z-index: 3;
+        pointer-events: none;
+        content: '';
+        border-radius: inherit;
+        box-shadow: inset 0 0 0 1px rgb(255 255 255 / 9%);
+
+        @mixin light {
+            box-shadow: inset 0 0 0 1px rgb(0 0 0 / 8%);
+        }
+    }
+}
+
+@container ox-artist (width <= 680px) {
+    .topSongThumbWrap {
+        width: 40px;
+        height: 40px;
+    }
+}
+
+.topSongThumbWrap .topSongThumb {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    border-radius: 0;
+}
+
+.topSongPlayingOverlay {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgb(0 0 0 / 60%);
+    border-radius: 4px;
+}
+
+.playingEq {
+    display: flex;
+    gap: 2.5px;
+    align-items: flex-end;
+    height: 16px;
+}
+
+.playingEqBar {
+    width: 3px;
+    height: 100%;
+    background-color: var(--theme-colors-primary, #fa2d48);
+    border-radius: 2px;
+    transform-origin: bottom;
+    animation: top-song-eq-bounce 0.85s ease-in-out infinite alternate;
+}
+
+.playingEqBar:nth-child(1) {
+    animation-duration: 0.72s;
+    animation-delay: 0ms;
+}
+
+.playingEqBar:nth-child(2) {
+    animation-duration: 0.58s;
+    animation-delay: 180ms;
+}
+
+.playingEqBar:nth-child(3) {
+    animation-duration: 0.78s;
+    animation-delay: 320ms;
+}
+
+.playingEqBar:nth-child(4) {
+    animation-duration: 0.64s;
+    animation-delay: 110ms;
+}
+
+.topSongPlayingOverlayPaused .playingEqBar {
+    transform: scaleY(0.32);
+    animation-play-state: paused;
+}
+
+@keyframes top-song-eq-bounce {
+    0% {
+        transform: scaleY(0.22);
+    }
+
+    50% {
+        transform: scaleY(0.95);
+    }
+
+    100% {
+        transform: scaleY(0.38);
+    }
+}
+
+.topSongInfo {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+    overflow: hidden;
+}
+
+.topSongTitle {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    min-width: 0;
+    font-size: 0.94rem;
+    font-weight: 600;
+    line-height: 1.25;
+    color: var(--theme-colors-foreground, #f5f5f7);
+}
+
+.topSongActive .topSongTitle {
+    color: var(--theme-colors-primary, #fa2d48);
+}
+
+.topSongTitleText {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.topSongTitle .explicitBadge {
+    font-size: 15px;
+    vertical-align: 0;
+    color: rgb(255 255 255 / 72%);
+}
+
+.topSongActive .topSongTitle .explicitBadge {
+    color: var(--theme-colors-primary, #fa2d48);
+}
+
+.topSongArtist {
+    display: flex;
+    gap: 5px;
+    align-items: center;
+    min-width: 0;
+    overflow: hidden;
+    font-size: 0.8rem;
+    line-height: 1.25;
+    color: var(--theme-colors-foreground-muted, #a1a1aa);
+    white-space: nowrap;
+}
+
+.topSongActive .topSongArtist {
+    color: var(--theme-colors-primary, #fa2d48);
+}
+
+.topSongArtistNames {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.topSongMetaSep {
+    flex-shrink: 0;
+    opacity: 0.55;
+}
+
+.topSongAlbumLink {
+    min-width: 0;
+    padding: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font: inherit;
+    color: inherit;
+    text-align: left;
+    white-space: nowrap;
+    cursor: pointer;
+    background: transparent;
+    border: none;
+    transition: color 0.14s ease;
+}
+
+.topSongAlbumLink:hover {
+    color: #fff;
+    text-decoration: underline;
+}
+
+.topSongMetaControls {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    justify-content: flex-end;
+}
+
+.topSongDuration {
+    min-width: 42px;
+    font-size: 0.83rem;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    color: rgb(255 255 255 / 55%);
+    text-align: right;
+}
+
+.topSongActive .topSongDuration {
+    color: var(--theme-colors-primary, #fa2d48);
+}
+
+.topSongActionBtn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    color: rgb(255 255 255 / 55%);
+    cursor: pointer;
+    background: transparent;
+    border: none;
+    transition: color 0.14s ease;
+}
+
+.topSongActionBtn:hover {
+    color: #fff;
+}
+
+.topSongActionBtnFavorite {
+    opacity: 0;
+}
+
+.topSongRow:hover .topSongActionBtnFavorite,
+.topSongRow:focus-within .topSongActionBtnFavorite,
+.topSongActionBtnActive {
+    opacity: 1;
+}
+
+.topSongActionBtnActive {
+    color: var(--theme-colors-primary, #fa2d48);
+}
+
+@media (hover: none) {
+    .topSongActionBtnFavorite {
+        opacity: 1;
+    }
+}
+
+/* Horizontal Carousels */
+.carouselContainer {
+    display: flex;
+    gap: clamp(14px, 1.5cqi, 18px);
+    padding: 8px 4px 14px;
+    overflow-x: auto;
+    scroll-behavior: smooth;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+}
+
+.carouselContainer::-webkit-scrollbar {
+    display: none;
+}
+
+/* 3 & 4. Album & Single & Featured & Playlist Cards */
+.mediaCard {
+    position: relative;
+    box-sizing: border-box;
+    display: flex;
+    flex-shrink: 0;
+    flex-direction: column;
+    width: clamp(156px, 16.5cqi, 236px);
+    min-width: clamp(156px, 16.5cqi, 236px);
+    max-width: clamp(156px, 16.5cqi, 236px);
+    height: auto;
+    padding: 0;
+    cursor: pointer;
+    background: transparent;
+    border: none;
+    border-radius: 0;
+}
+
+.mediaCardImageWrap {
+    position: relative;
+    flex-shrink: 0;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 1 / 1;
+    overflow: hidden;
+    background: transparent;
+    border-radius: 8px;
+    box-shadow: 0 4px 14px rgb(0 0 0 / 35%);
+    isolation: isolate;
+    transform: translateZ(0);
+}
+
+.mediaCardImageWrap .mediaCardImage {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    background: transparent;
+    border-radius: 0;
+}
+
+.mediaCardInfo {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    justify-content: flex-start;
+    width: 100%;
+    margin-top: 10px;
+    overflow: hidden;
+}
+
+.mediaCardTitle {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: 0.92rem;
+    font-weight: 600;
+    line-height: 1.25;
+    color: var(--theme-colors-foreground, #f5f5f7);
+    white-space: nowrap;
+}
+
+.mediaCardSubtitle {
+    height: 16px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: 0.8rem;
+    font-weight: 500;
+    line-height: 1.2;
+    color: var(--theme-colors-foreground-muted, #a1a1aa);
+    white-space: nowrap;
+}
+
+.mediaCardArtistLink {
+    display: inline;
+    padding: 0;
+    font: inherit;
+    color: inherit;
+    cursor: pointer;
+    background: transparent;
+    border: none;
+    transition: color 120ms ease;
+}
+
+.mediaCardArtistLink:hover,
+.mediaCardArtistLink:focus-visible {
+    color: var(--theme-colors-foreground, #fff);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    outline: none;
+}
+
+.editorialQuote {
+    display: -webkit-box;
+    margin-top: 4px;
+    overflow: hidden;
+    -webkit-line-clamp: 2;
+    font-size: 0.78rem;
+    line-height: 1.35;
+    color: rgb(255 255 255 / 55%);
+    -webkit-box-orient: vertical;
+}
+
+/* 5 & 6. Video & Live Performance Cards (16:9) */
+.videoCard {
+    position: relative;
+    box-sizing: border-box;
+    display: flex;
+    flex-shrink: 0;
+    flex-direction: column;
+    width: clamp(228px, 24cqi, 318px);
+    min-width: clamp(228px, 24cqi, 318px);
+    max-width: clamp(228px, 24cqi, 318px);
+    height: auto;
+    padding: 0;
+    cursor: pointer;
+    background: transparent;
+    border: none;
+    border-radius: 0;
+}
+
+.videoCardThumbWrap {
+    position: relative;
+    flex-shrink: 0;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 16 / 9;
+    overflow: hidden;
+    background: #000;
+    border-radius: 8px;
+    box-shadow: 0 4px 14px rgb(0 0 0 / 40%);
+    isolation: isolate;
+    transform: translateZ(0);
+}
+
+.videoCardThumbWrap .videoCardThumb {
+    display: block;
+    width: 100%;
+    height: 100%;
+    aspect-ratio: 16 / 9;
+    object-fit: cover;
+    background: transparent;
+    border-radius: 0;
+}
+
+.videoDurationBadge {
+    position: absolute;
+    right: 8px;
+    bottom: 8px;
+    z-index: 2;
+    padding: 2px 6px;
+    font-size: 0.72rem;
+    font-weight: 600;
+    color: #fff;
+    background: rgb(0 0 0 / 85%);
+    border-radius: 4px;
+}
+
+/* 9. Fans Might Also Like (Circular Artists) */
+.artistCard {
+    position: relative;
+    box-sizing: border-box;
+    display: flex;
+    flex-shrink: 0;
+    flex-direction: column;
+    align-items: center;
+    width: clamp(128px, 13.5cqi, 174px);
+    min-width: clamp(128px, 13.5cqi, 174px);
+    max-width: clamp(128px, 13.5cqi, 174px);
+    height: auto;
+    padding: 0;
+    text-align: center;
+    cursor: pointer;
+    background: transparent;
+    border: none;
+    border-radius: 0;
+}
+
+.artistCardAvatarWrap {
+    position: relative;
+    flex-shrink: 0;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 1 / 1;
+    overflow: hidden;
+    background: transparent;
+    border-radius: 50%;
+    box-shadow: 0 4px 18px rgb(0 0 0 / 40%);
+    isolation: isolate;
+    transform: translateZ(0);
+}
+
+/* Match ItemCard ("Other versions") cover hover overlay without elevate or action buttons */
+.mediaCardImageWrap::before,
+.videoCardThumbWrap::before,
+.artistCardAvatarWrap::before {
+    position: absolute;
+    inset: -2px;
+    z-index: 5;
+    pointer-events: none;
+    content: '';
+    background-color: rgb(0 0 0);
+    border-radius: 0;
+    opacity: 0;
+    transition: opacity 0.2s ease-in-out;
+}
+
+.mediaCardImageWrap:hover::before,
+.videoCardThumbWrap:hover::before,
+.artistCardAvatarWrap:hover::before {
+    @mixin dark {
+        opacity: 0.7;
+    }
+
+    @mixin light {
+        opacity: 0.5;
+    }
+}
+
+.mediaCardImageWrap::after,
+.videoCardThumbWrap::after,
+.artistCardAvatarWrap::after {
+    position: absolute;
+    inset: 0;
+    z-index: 6;
+    pointer-events: none;
+    content: '';
+    border-radius: inherit;
+    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 9%);
+
+    @mixin light {
+        box-shadow: inset 0 0 0 1px rgb(0 0 0 / 8%);
+    }
+}
+
+.artistCardAvatarWrap .artistCardAvatar {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    background: transparent;
+    border-radius: 0;
+}
+
+.artistCardName {
+    width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: 0.92rem;
+    font-weight: 600;
+    line-height: 1.25;
+    color: var(--theme-colors-foreground, #f5f5f7);
+    text-align: center;
+    white-space: nowrap;
+}
+
+.artistCardSub {
+    height: 16px;
+    font-size: 0.8rem;
+    font-weight: 500;
+    line-height: 1.2;
+    color: var(--theme-colors-foreground-muted, #a1a1aa);
+}
+
+/* Show More Dedicated Page */
+.sectionPage {
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    gap: 28px;
+    width: 100%;
+    min-height: 100%;
+    padding: 0 0 var(--floating-player-clearance, 120px);
+    container-name: ox-artist-more;
+    container-type: inline-size;
+}
+
+.sectionPageHeader {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding: 28px clamp(16px, max(2.6cqi, calc((100% - 1960px) / 2)), 24vw) 0;
+}
+
+.sectionPageTitleRow {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 16px;
+    align-items: center;
+    justify-content: space-between;
+}
+
+.sectionPageTitleGroup {
+    display: flex;
+    gap: 14px;
+    align-items: baseline;
+    min-width: 0;
+}
+
+.sectionPageTitle {
+    margin: 0;
+    font-family: Inter, var(--theme-content-font-family), system-ui, sans-serif;
+    font-size: clamp(1.75rem, 3cqi, 2.5rem);
+    font-weight: 800;
+    line-height: 1.12;
+    color: var(--theme-colors-foreground, #f5f5f7);
+    letter-spacing: -0.03em;
+}
+
+.sectionPageCount {
+    flex-shrink: 0;
+    font-size: 0.86rem;
+    font-weight: 600;
+    color: rgb(255 255 255 / 50%);
+
+    @mixin light {
+        color: rgb(0 0 0 / 48%);
+    }
+}
+
+.sectionPageContent {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 28px;
+    padding: 0 clamp(16px, max(2.6cqi, calc((100% - 1960px) / 2)), 24vw);
+}
+
+@container ox-artist-more (width <= 680px) {
+    .sectionPageHeader {
+        padding-top: 20px;
+    }
+}
+
+.sectionPageState {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 260px;
+    font-size: 0.94rem;
+    color: rgb(255 255 255 / 56%);
+
+    @mixin light {
+        color: rgb(0 0 0 / 54%);
+    }
+}
+
+.sectionPageSongList {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    width: 100%;
+}
+
+.sectionPageGrid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(clamp(146px, 15.5cqi, 206px), 1fr));
+    gap: 26px 18px;
+    width: 100%;
+}
+
+.sectionPageVideoGrid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(clamp(224px, 24cqi, 300px), 1fr));
+    gap: 26px 18px;
+    width: 100%;
+}
+
+.sectionPageGrid .mediaCard,
+.sectionPageGrid .artistCard,
+.sectionPageVideoGrid .videoCard {
+    flex: none;
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    height: auto;
+}
+
+.sectionPageGrid .mediaCardImageWrap,
+.sectionPageGrid .artistCardAvatarWrap {
+    width: 100%;
+    min-width: 0;
+    height: auto;
+    min-height: 0;
+    aspect-ratio: 1 / 1;
+}
+
+.sectionPageVideoGrid .videoCardThumbWrap {
+    width: 100%;
+    min-width: 0;
+    height: auto;
+    aspect-ratio: 16 / 9;
+}
+
+.sectionPageLoadMoreWrap {
+    display: flex;
+    justify-content: center;
+    padding: 8px 0 0;
+}
+
+.sectionPageLoadMoreBtn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 38px;
+    padding: 0 24px;
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: var(--theme-colors-foreground, #fff);
+    cursor: pointer;
+    background: rgb(255 255 255 / 10%);
+    border: 1px solid rgb(255 255 255 / 14%);
+    border-radius: 9999px;
+    transition:
+        background-color 0.15s ease,
+        transform 0.14s ease;
+
+    @mixin light {
+        background: rgb(0 0 0 / 6%);
+        border-color: rgb(0 0 0 / 12%);
+    }
+}
+
+.sectionPageLoadMoreBtn:hover:not(:disabled) {
+    background: rgb(255 255 255 / 18%);
+    transform: translateY(-1px);
+
+    @mixin light {
+        background: rgb(0 0 0 / 11%);
+    }
+}
+
+.sectionPageLoadMoreBtn:disabled {
+    cursor: not-allowed;
+    opacity: 0.55;
+}

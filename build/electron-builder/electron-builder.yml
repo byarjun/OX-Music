@@ -1,0 +1,157 @@
+appId: io.github.byarjun.oxmusic
+productName: OX Music
+copyright: 'Copyright © 2026 OX Music contributors; based on Feishin by jeffvli'
+artifactName: OX-Music-${version}-${os}-${arch}.${ext}
+electronVersion: 43.7.0
+directories:
+    buildResources: assets
+electronLanguages:
+    - en-US
+files:
+    - 'out/main/**/*'
+    - 'out/preload/**/*'
+    - 'out/renderer/**/*'
+    - 'out/remote/**/*'
+    - '!out/**/*.map'
+    - 'package.json'
+    # Vite bundles all renderer UI libraries into out/renderer; skip duplicate frontend modules in ASAR
+    - '!node_modules/react-icons{,/**}'
+    - '!node_modules/lottie-web{,/**}'
+    - '!node_modules/butterchurn{,/**}'
+    - '!node_modules/butterchurn-presets{,/**}'
+    - '!node_modules/@mantine{,/**}'
+    - '!node_modules/framer-motion{,/**}'
+    - '!node_modules/motion{,/**}'
+    - '!node_modules/motion-dom{,/**}'
+    - '!node_modules/motion-utils{,/**}'
+    - '!node_modules/react{,/**}'
+    - '!node_modules/react-dom{,/**}'
+    - '!node_modules/react-router{,/**}'
+    - '!node_modules/react-window{,/**}'
+    - '!node_modules/react-window-v2{,/**}'
+    - '!node_modules/react-player{,/**}'
+    - '!node_modules/react-i18next{,/**}'
+    - '!node_modules/react-virtualized-auto-sizer{,/**}'
+    - '!node_modules/react-split-pane{,/**}'
+    - '!node_modules/react-error-boundary{,/**}'
+    - '!node_modules/react-call{,/**}'
+    - '!node_modules/@tanstack{,/**}'
+    - '!node_modules/@radix-ui{,/**}'
+    - '!node_modules/@atlaskit{,/**}'
+    - '!node_modules/audiomotion-analyzer{,/**}'
+    - '!node_modules/wavesurfer.js{,/**}'
+    - '!node_modules/@wavesurfer{,/**}'
+    - '!node_modules/overlayscrollbars{,/**}'
+    - '!node_modules/overlayscrollbars-react{,/**}'
+    - '!node_modules/cmdk{,/**}'
+    - '!node_modules/chroma-js{,/**}'
+    - '!node_modules/idb-keyval{,/**}'
+    - '!node_modules/zustand{,/**}'
+    - '!node_modules/immer{,/**}'
+    - '!node_modules/dompurify{,/**}'
+    - '!node_modules/string-to-color{,/**}'
+    - '!node_modules/dayjs{,/**}'
+    - '!node_modules/@floating-ui{,/**}'
+    - '!node_modules/@sentry/react{,/**}'
+    - '!node_modules/@ts-rest{,/**}'
+    - '!node_modules/icecast-metadata-stats{,/**}'
+    - '!node_modules/fast-average-color{,/**}'
+    - '!node_modules/nanoid{,/**}'
+    - '!node_modules/md5{,/**}'
+    - '!node_modules/clsx{,/**}'
+    - '!node_modules/format-duration{,/**}'
+    # Exclude unused build-time/dev packages and non-runtime artifacts from node_modules
+    - '!node_modules/**/*.map'
+    - '!node_modules/**/*.d.ts'
+    - '!node_modules/**/*.d.cts'
+    - '!node_modules/**/*.d.mts'
+    - '!node_modules/**/*.md'
+    - '!node_modules/**/*.flow'
+    - '!node_modules/**/*.h'
+    - '!node_modules/sentry{,/**}'
+    - '!node_modules/@sentry/bundler-plugins{,/**}'
+    - '!node_modules/oxc-parser{,/**}'
+    - '!node_modules/@oxc-parser{,/**}'
+    - '!node_modules/electron-debug{,/**}'
+    - '!node_modules/fast-xml-parser{,/**}'
+    - '!node_modules/node-ssdp{,/**}'
+    - '!node_modules/is-electron{,/**}'
+extraResources:
+    - from: assets
+      to: assets
+      filter:
+          - '**/*'
+          - '!fonts/**'
+          - '!assets.d.ts'
+          - '!entitlements.mac.plist'
+          - '!installer.nsh'
+          - '!screenshots/**'
+asarUnpack:
+    - resources/**
+win:
+    target:
+        - target: zip
+          arch:
+              - x64
+              - arm64
+        - target: nsis
+          arch:
+              - x64
+              - arm64
+    icon: assets/icons/icon.ico
+
+nsis:
+    guid: b185bc47-8330-58ca-9dc3-2dcedddf862a
+    allowToChangeInstallationDirectory: true
+    include: assets/installer.nsh
+    oneClick: false
+    shortcutName: ${productName}
+    uninstallDisplayName: ${productName}
+    createDesktopShortcut: always
+
+mac:
+    target:
+        - target: dmg
+          arch:
+              - arm64
+              - x64
+        - target: zip
+          arch:
+              - arm64
+              - x64
+    icon: assets/icons/1024x1024.png
+    type: distribution
+    hardenedRuntime: false
+    identity: "-"
+    entitlements: build/entitlements.mac.plist
+    entitlementsInherit: build/entitlements.mac.plist
+    gatekeeperAssess: false
+    notarize: false
+    extendInfo:
+        NSAudioCaptureUsageDescription: 'System audio access is required for mpv visualizer capture in OX Music'
+        NSLocalNetworkUsageDescription: 'Local network is necessary for accessing servers hosted on the same system as OX Music'
+
+dmg:
+    contents: [{ x: 130, y: 220 }, { x: 410, y: 220, type: link, path: /Applications }]
+
+linux:
+    target:
+        - AppImage
+        - deb
+        - tar.xz
+    category: AudioVideo;Audio;Player
+    icon: assets/icons/icon.png
+    vendor: OX Music
+    artifactName: OX-Music-${os}-${arch}.${ext}
+
+toolsets:
+    appimage: '1.0.3'
+
+npmRebuild: false
+afterAllArtifactBuild: scripts/after-all-artifact-build.mjs
+publish:
+    provider: github
+    owner: byarjun
+    repo: OX-Music
+    channel: latest
+    releaseType: draft

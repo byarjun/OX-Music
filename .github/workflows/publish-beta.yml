@@ -1,0 +1,175 @@
+name: Publish Beta (Manual)
+
+permissions:
+    contents: write
+
+on:
+    workflow_dispatch:
+        inputs:
+            version:
+                description: 'Semantic version number (e.g., 1.18.0) - beta suffix added automatically'
+                required: false
+                type: string
+
+jobs:
+    prepare:
+        runs-on: ubuntu-latest
+        outputs:
+            version: ${{ steps.version.outputs.version }}
+        steps:
+            - name: Checkout git repo
+              uses: actions/checkout@v6
+              with:
+                  fetch-depth: 0
+
+            - name: Compute next beta version and create draft release
+              id: version
+              shell: bash
+              env:
+                  GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+                  INPUT_VERSION: ${{ github.event.inputs.version }}
+              run: |
+                  set -euo pipefail
+
+                  if [ -z "${INPUT_VERSION:-}" ]; then
+                    BASE_VERSION=$(node -e "const v=require('./package.json').version.replace(/-.*$/,'').split('.').map(Number);console.log([v[0],v[1],v[2]+1].join('.'))")
+                  else
+                    if ! echo "$INPUT_VERSION" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+                      echo "Invalid version format: expected X.Y.Z, got '$INPUT_VERSION'"
+                      exit 1
+                    fi
+                    BASE_VERSION="$INPUT_VERSION"
+                  fi
+
+                  MAX_BETA=0
+                  RELEASE_TAGS=$(gh release list --limit 100 --json tagName -q '.[].tagName' 2>/dev/null || true)
+                  REMOTE_TAGS=$(git ls-remote --tags origin "refs/tags/v${BASE_VERSION}-beta.*" | awk -F'/' '{print $NF}' | sed 's/\^{}//' || true)
+
+                  for TAG in $RELEASE_TAGS $REMOTE_TAGS; do
+                    NUM=$(echo "$TAG" | sed -n "s/^v${BASE_VERSION}-beta\.\([0-9][0-9]*\)$/\1/p")
+                    if [ -n "$NUM" ] && [ "$NUM" -gt "$MAX_BETA" ]; then
+                      MAX_BETA=$NUM
+                    fi
+                  done
+
+                  VERSION="${BASE_VERSION}-beta.$((MAX_BETA + 1))"
+                  echo "Prepared beta version: $VERSION"
+                  echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+                  gh release create "v${VERSION}" \
+                    --draft \
+                    --prerelease \
+                    --target "$GITHUB_SHA" \
+                    --title "OX Music v${VERSION}" \
+                    --notes "Building Windows x64 NSIS and Linux x64 AppImage installers..."
+
+    publish:
+        needs: prepare
+        runs-on: ${{ matrix.os }}
+
+        strategy:
+            fail-fast: false
+            matrix:
+                os: [windows-latest, ubuntu-latest]
+
+        steps:
+            - name: Checkout git repo
+              uses: actions/checkout@v6
+
+            - name: Install Node and PNPM
+              uses: pnpm/action-setup@v4
+
+            - name: Install dependencies
+              run: pnpm install --frozen-lockfile
+
+            - name: Set beta version in package.json
+              shell: bash
+              env:
+                  BETA_VERSION: ${{ needs.prepare.outputs.version }}
+              run: |
+                  node -e "const fs=require('fs');const p=JSON.parse(fs.readFileSync('package.json','utf8'));p.version=process.env.BETA_VERSION;fs.writeFileSync('package.json',JSON.stringify(p,null,4)+'\n');"
+
+            - name: Build and publish Windows NSIS installer
+              if: matrix.os == 'windows-latest'
+              env:
+                  GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+                  FEEDBACK_APPS_SCRIPT_URL: ${{ secrets.FEEDBACK_APPS_SCRIPT_URL }}
+                  LYRICS_REPORT_APPS_SCRIPT_URL: ${{ secrets.LYRICS_REPORT_APPS_SCRIPT_URL }}
+                  OX_ANALYTICS_URL: ${{ secrets.OX_ANALYTICS_URL }}
+                  OX_SENTRY_DSN: ${{ secrets.OX_SENTRY_DSN }}
+              uses: nick-invision/retry@v3.0.2
+              with:
+                  timeout_minutes: 30
+                  max_attempts: 3
+                  retry_on: error
+                  command: |
+                      pnpm run publish:win:beta
+                  on_retry_command: pnpm cache delete
+
+            - name: Build and publish Linux AppImage
+              if: matrix.os == 'ubuntu-latest'
+              env:
+                  GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+                  FEEDBACK_APPS_SCRIPT_URL: ${{ secrets.FEEDBACK_APPS_SCRIPT_URL }}
+                  LYRICS_REPORT_APPS_SCRIPT_URL: ${{ secrets.LYRICS_REPORT_APPS_SCRIPT_URL }}
+                  OX_ANALYTICS_URL: ${{ secrets.OX_ANALYTICS_URL }}
+                  OX_SENTRY_DSN: ${{ secrets.OX_SENTRY_DSN }}
+              uses: nick-invision/retry@v3.0.2
+              with:
+                  timeout_minutes: 30
+                  max_attempts: 3
+                  retry_on: error
+                  command: |
+                      pnpm run publish:linux:beta
+                  on_retry_command: pnpm cache delete
+
+    publish-release:
+        needs: [prepare, publish]
+        runs-on: ubuntu-latest
+        steps:
+            - name: Checkout git repo
+              uses: actions/checkout@v6
+              with:
+                  fetch-depth: 0
+
+            - name: Publish beta prerelease notes and mark live
+              shell: bash
+              env:
+                  GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+                  BETA_VERSION: ${{ needs.prepare.outputs.version }}
+              run: |
+                  set -euo pipefail
+                  TAG="v${BETA_VERSION}"
+                  PREV_TAG=$(gh release list --limit 20 --json tagName,isDraft -q ".[] | select(.isDraft == false and .tagName != \"${TAG}\") | .tagName" | head -n 1 || true)
+
+                  NOTES="Beta test build \`${BETA_VERSION}\` (Windows x64 NSIS + Linux x64 AppImage)."
+                  if [ -n "$PREV_TAG" ] && git rev-parse "$PREV_TAG" >/dev/null 2>&1; then
+                    CHANGES=$(git log --oneline "${PREV_TAG}..HEAD" --pretty=format:"- %s (%h)" | head -n 40 || true)
+                    if [ -n "$CHANGES" ]; then
+                      NOTES="${NOTES}"$'\n\n'"### Changes since ${PREV_TAG}"$'\n'"${CHANGES}"
+                    fi
+                  fi
+
+                  gh release edit "$TAG" \
+                    --prerelease \
+                    --draft=false \
+                    --title "OX Music ${TAG}" \
+                    --notes "$NOTES"
+
+            - name: Notify open apps of new beta release
+              shell: bash
+              env:
+                  BETA_VERSION: ${{ needs.prepare.outputs.version }}
+                  UPDATE_PUSH_SECRET: ${{ secrets.UPDATE_PUSH_SECRET }}
+                  OX_ANALYTICS_URL: ${{ secrets.OX_ANALYTICS_URL }}
+              run: |
+                  set -euo pipefail
+                  if [ -z "${OX_ANALYTICS_URL:-}" ] || [ -z "${UPDATE_PUSH_SECRET:-}" ]; then
+                    echo "::warning::OX_ANALYTICS_URL or UPDATE_PUSH_SECRET secret is not set; skipping instant update push."
+                    exit 0
+                  fi
+                  sleep 3
+                  curl -fsS -X POST "${OX_ANALYTICS_URL}/v1/updates/notify" \
+                    -H "Authorization: Bearer ${UPDATE_PUSH_SECRET}" \
+                    -H "Content-Type: application/json" \
+                    -d "{\"channel\":\"beta\",\"version\":\"${BETA_VERSION}\"}"

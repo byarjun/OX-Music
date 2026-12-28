@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component type="desktop-application">
+  <id>io.github.byarjun.oxmusic</id>
+  <name>OX Music</name>
+  <summary>Desktop music player with synced lyrics, instant search, and server support</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-only</project_license>
+  <content_rating type="oars-1.1"></content_rating>
+  <description>
+    <p>A modern, cross-platform music player for Jellyfin, Navidrome, and OpenSubsonic servers.</p>
+    <p>Features</p>
+    <ul>
+      <li>MPV player backend</li>
+      <li>Web player backend</li>
+      <li>Jellyfin server support</li>
+      <li>Navidrome server support</li>
+      <li>OpenSubsonic server support</li>
+      <li>Modern UI</li>
+      <li>Scrobble playback to your server</li>
+      <li>Smart playlist editor (Navidrome)</li>
+      <li>Synchronized and unsynchronized lyrics support</li>
+    </ul>
+  </description>
+  <developer id="io.github.byarjun">
+    <name>OX Music</name>
+  </developer>
+  <launchable type="desktop-id">ox-music.desktop</launchable>
+  <url type="homepage">https://github.com/byarjun/OX-Music</url>
+  <url type="bugtracker">https://github.com/byarjun/OX-Music/issues</url>
+  <categories>
+    <category>AudioVideo</category>
+    <category>Audio</category>
+    <category>Player</category>
+    <category>Music</category>
+  </categories>
+  <releases>
+    <release date="2026-12-27" type="development" version="1.17.1-beta.9"></release>
+  </releases>
+</component>

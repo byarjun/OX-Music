@@ -1,0 +1,26 @@
+.animated-page {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    height: 100%;
+    container-type: inline-size;
+    overflow: hidden;
+    animation: animated-page-fade-in 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes animated-page-fade-in {
+    from {
+        opacity: 0;
+    }
+
+    to {
+        opacity: 1;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .animated-page {
+        animation: none;
+    }
+}

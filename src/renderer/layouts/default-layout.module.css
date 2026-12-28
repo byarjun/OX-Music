@@ -1,0 +1,43 @@
+.layout {
+    --floating-player-clearance: 120px;
+
+    position: relative;
+    display: grid;
+    grid-template-areas: 'main-content';
+    grid-template-rows: 100vh;
+    grid-template-rows: 100dvh;
+    grid-template-columns: 1fr;
+    gap: 0;
+    height: 100vh;
+    height: 100dvh;
+    overflow: hidden;
+}
+
+.chrome-pending {
+    --floating-player-clearance: 24px;
+}
+
+.windows,
+.macos {
+    grid-template-rows: 100vh;
+    grid-template-rows: 100dvh;
+}
+
+.layout.lyrics-fullscreen {
+    grid-template-areas: 'main-content';
+    grid-template-rows: 100vh;
+    grid-template-rows: 100dvh;
+}
+
+.layout.lyrics-fullscreen .chrome-hidden {
+    display: none;
+}
+
+.chrome-covered {
+    pointer-events: none;
+    -webkit-app-region: no-drag;
+
+    * {
+        -webkit-app-region: no-drag;
+    }
+}

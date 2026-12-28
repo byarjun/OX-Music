@@ -1,0 +1,122 @@
+.container {
+    z-index: 200;
+    visibility: visible;
+    grid-area: player;
+    contain: layout style;
+    transform: translate3d(0, 0, 0);
+    transition:
+        transform 380ms cubic-bezier(0.22, 1, 0.36, 1),
+        visibility 0s linear 0s,
+        background 0.35s ease;
+    will-change: transform;
+
+    @mixin light {
+        background: darken(var(--theme-colors-background), 5%);
+    }
+
+    @mixin dark {
+        background: darken(var(--theme-colors-background), 10%);
+    }
+}
+
+.hidden {
+    visibility: hidden;
+    pointer-events: none;
+    transform: translate3d(0, 100%, 0);
+    transition:
+        transform 320ms cubic-bezier(0.4, 0, 1, 1),
+        visibility 0s linear 320ms;
+}
+
+.open-drawer {
+    &:hover {
+        background: darken(var(--theme-colors-background), 20%);
+    }
+}
+
+.floating {
+    position: absolute;
+    right: 14px;
+    bottom: 12px;
+    left: 14px;
+    grid-area: unset;
+    height: 80px;
+    border-radius: 20px;
+    backdrop-filter: blur(12px) saturate(135%);
+    transition:
+        transform 380ms cubic-bezier(0.22, 1, 0.36, 1),
+        visibility 0s linear 0s,
+        background 0.3s ease,
+        border-color 0.2s ease,
+        box-shadow 0.25s ease;
+
+    @mixin dark {
+        background: color-mix(in srgb, var(--theme-colors-background, #111115) 68%, transparent);
+        border: 1px solid rgb(255 255 255 / 14%);
+        box-shadow:
+            0 14px 36px rgb(0 0 0 / 50%),
+            inset 0 1px 0 rgb(255 255 255 / 8%);
+    }
+
+    @mixin light {
+        background: color-mix(in srgb, var(--theme-colors-background, #fff) 76%, transparent);
+        border: 1px solid rgb(0 0 0 / 10%);
+        box-shadow:
+            0 12px 32px rgb(0 0 0 / 16%),
+            inset 0 1px 0 rgb(255 255 255 / 45%);
+    }
+}
+
+.floating.hidden {
+    transform: translate3d(0, 120px, 0);
+    transition:
+        transform 320ms cubic-bezier(0.4, 0, 1, 1),
+        visibility 0s linear 320ms;
+}
+
+.floating.sliding,
+.floating.hidden {
+    backdrop-filter: none;
+
+    @mixin dark {
+        background: color-mix(in srgb, var(--theme-colors-background, #111115) 94%, black);
+    }
+
+    @mixin light {
+        background: var(--theme-colors-background, #fff);
+    }
+}
+
+.floating.no-blur {
+    backdrop-filter: none;
+
+    @mixin dark {
+        background: color-mix(in srgb, var(--theme-colors-background, #111115) 96%, black);
+        box-shadow:
+            0 10px 24px rgb(0 0 0 / 42%),
+            inset 0 1px 0 rgb(255 255 255 / 6%);
+    }
+
+    @mixin light {
+        background: var(--theme-colors-background, #fff);
+        box-shadow:
+            0 8px 20px rgb(0 0 0 / 12%),
+            inset 0 1px 0 rgb(255 255 255 / 45%);
+    }
+}
+
+.floating.open-drawer {
+    @mixin dark {
+        &:hover {
+            background: color-mix(in srgb, var(--theme-colors-background, #111115) 78%, transparent);
+            border-color: rgb(255 255 255 / 22%);
+        }
+    }
+
+    @mixin light {
+        &:hover {
+            background: color-mix(in srgb, var(--theme-colors-background, #fff) 84%, transparent);
+            border-color: rgb(0 0 0 / 16%);
+        }
+    }
+}

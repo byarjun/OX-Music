@@ -1,0 +1,49 @@
+.lyric-line {
+    padding: 0 1rem;
+    font-family: Inter, var(--theme-content-font-family), system-ui, sans-serif;
+    font-weight: 700;
+    line-height: 1.25;
+    color: var(--theme-colors-foreground);
+    letter-spacing: -0.015em;
+    word-break: normal;
+    opacity: var(--lyric-opacity, 0.35);
+    filter: blur(1.5px);
+    transform: scale(var(--lyric-scale, 0.96));
+    transform-origin: var(--lyric-scale-origin, left) center;
+    transition:
+        filter 0.45s cubic-bezier(0.16, 1, 0.3, 1),
+        opacity 0.45s cubic-bezier(0.16, 1, 0.3, 1),
+        transform 0.45s cubic-bezier(0.16, 1, 0.3, 1);
+    will-change: opacity, transform, filter;
+}
+
+.lyric-line:global(.lyrics-line-active),
+.lyric-line:global(.lyrics-line-animating),
+.lyric-line:global(.lyrics-line-pre-animating),
+.lyric-line:global(.active) {
+    opacity: 1 !important;
+    filter: blur(0) !important;
+    transform: scale(1.02);
+}
+
+.lyric-line:global(.lyrics-line-animating) {
+    transition-delay: var(--karaoke-anim-delay, 0s);
+}
+
+.lyric-line:global(.unsynchronized) {
+    opacity: 1;
+}
+
+.lyric-line:global(.synchronized) {
+    cursor: pointer;
+}
+
+.romaji-line {
+    font-size: 0.8em;
+    font-weight: 600;
+}
+
+:global(:root[data-visual-effects='off']) .lyric-line {
+    filter: none !important;
+    will-change: opacity, transform;
+}
