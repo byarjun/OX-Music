@@ -47,6 +47,7 @@ import { shutdownServer } from './features/core/remote';
 import { store } from './features/core/settings';
 import { createUpdaterController } from './features/core/updater';
 import { canHandleVisualizerDisplayMedia } from './features/core/visualizer';
+import { ensureLinuxAppImageDesktopEntry } from './features/linux/desktop-integration';
 import log from './logger';
 import MenuBuilder, { MenuPlaybackState } from './menu';
 import './features';
@@ -1475,6 +1476,10 @@ if (!singleInstance) {
                 log.error('Failed to start OX Music backend server', error);
             });
             initAnalytics();
+            ensureLinuxAppImageDesktopEntry({
+                iconsDir: getAssetPath('icons'),
+                isPackaged: app.isPackaged,
+            });
 
             log.info('App ready', {
                 arch: process.arch,

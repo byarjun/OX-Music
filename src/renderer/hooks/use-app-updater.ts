@@ -114,7 +114,7 @@ function getUpdaterSnapshot(): AppUpdateState {
 function notifyState(nextState: AppUpdateState) {
     currentUpdateState = nextState;
 
-    if (IS_BETA_BUILD) {
+    if (isElectron() && !window.api?.utils?.isWindowsStore?.()) {
         const version = nextState.downloadedVersion ?? nextState.availableVersion;
         useAppStore.getState().actions.setLatestVersion(version ?? null);
     }

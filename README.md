@@ -14,7 +14,7 @@
 </p>
 
 <p>
-  <a href="https://github.com/byarjun/OX-Music/releases"><img src="https://img.shields.io/badge/Version-1.0.1-e11d48?style=for-the-badge" alt="Version 1.0.1" /></a>
+  <a href="https://github.com/byarjun/OX-Music/releases"><img src="https://img.shields.io/badge/Version-1.0.2-e11d48?style=for-the-badge" alt="Version 1.0.2" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0--only-22c55e?style=for-the-badge" alt="License GPL-3.0-only" /></a>
   <a href="#platforms"><img src="https://img.shields.io/badge/Linux%20%7C%20Windows-Desktop%20%2B%20Web-18181b?style=for-the-badge" alt="Platforms: Linux and Windows" /></a>
 </p>

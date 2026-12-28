@@ -1,7 +1,7 @@
 import isElectron from 'is-electron';
 import { useTranslation } from 'react-i18next';
 
-import { IS_BETA_BUILD, toTag, useAppUpdater } from '/@/renderer/hooks';
+import { toTag, useAppUpdater } from '/@/renderer/hooks';
 import { useLatestVersion } from '/@/renderer/store';
 import { Button } from '/@/shared/components/button/button';
 
@@ -16,9 +16,9 @@ export const UpdateAvailableButton = () => {
         return null;
     }
 
-    if (IS_BETA_BUILD && isElectron()) {
+    if (isElectron()) {
         const version = state.downloadedVersion ?? state.availableVersion;
-        const hasVisibleBetaUpdate =
+        const hasVisibleUpdate =
             Boolean(version) &&
             (state.status === 'available' ||
                 state.status === 'downloading' ||
@@ -26,7 +26,7 @@ export const UpdateAvailableButton = () => {
                 state.status === 'installing' ||
                 state.status === 'error');
 
-        if (!hasVisibleBetaUpdate || !version) {
+        if (!hasVisibleUpdate || !version) {
             return null;
         }
 

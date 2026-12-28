@@ -117,7 +117,7 @@ linux:
           arch:
               - x64
     category: AudioVideo;Audio;Player
-    icon: assets/icons/icon.png
+    icon: assets/icons
     vendor: OX Music
 
 toolsets:

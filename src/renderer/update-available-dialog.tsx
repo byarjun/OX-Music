@@ -9,7 +9,6 @@ import styles from './update-available-dialog.module.css';
 
 import {
     formatUpdateProgress,
-    IS_BETA_BUILD,
     OPEN_UPDATE_DIALOG_EVENT,
     useAppUpdater,
 } from '/@/renderer/hooks/use-app-updater';
@@ -75,11 +74,10 @@ export const UpdateAvailableDialog = () => {
     const { t } = useTranslation();
 
     const isWindowsStoreBuild = isElectron() && Boolean(window.api.utils?.isWindowsStore?.());
-    const isBetaElectron = !isWindowsStoreBuild && IS_BETA_BUILD && isElectron();
+    const isInteractive = !isWindowsStoreBuild && isElectron();
     const { checkForUpdates, downloadUpdate, installUpdate, state } = useAppUpdater();
     const remindTimerRef = useRef<null | ReturnType<typeof setTimeout>>(null);
 
-    const isInteractive = isBetaElectron;
     const effectiveState = state;
     const prevStatusRef = useRef<AppUpdateState['status']>(effectiveState.status);
 
@@ -88,7 +86,7 @@ export const UpdateAvailableDialog = () => {
           effectiveState.availableVersion ??
           effectiveState.currentVersion)
         : version;
-    const hasPromptableUpdate = isBetaElectron
+    const hasPromptableUpdate = isInteractive
         ? Boolean(
               (state.status === 'available' && state.availableVersion) ||
               (state.status === 'downloaded' && state.downloadedVersion),
@@ -123,7 +121,7 @@ export const UpdateAvailableDialog = () => {
     }, []);
 
     useEffect(() => {
-        if (!isElectron() || isBetaElectron || isWindowsStoreBuild) return undefined;
+        if (!isElectron() || isInteractive || isWindowsStoreBuild) return undefined;
 
         const handleUpdateAvailable = (newVersion: string) => {
             setVersion(newVersion);
@@ -131,7 +129,7 @@ export const UpdateAvailableDialog = () => {
         };
 
         return window.api.utils.rendererUpdateAvailable(handleUpdateAvailable);
-    }, [isBetaElectron, isWindowsStoreBuild, schedulePrompt]);
+    }, [isInteractive, isWindowsStoreBuild, schedulePrompt]);
 
     useEffect(() => {
         if (!isInteractive) return undefined;

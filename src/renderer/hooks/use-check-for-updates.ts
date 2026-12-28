@@ -105,8 +105,8 @@ export function resolveUpdateWsChannel(isBetaBuild: boolean): 'beta' | 'latest' 
     return isBetaBuild ? 'beta' : 'latest';
 }
 
-export function shouldHandleReleasePush(isBetaBuild: boolean, disableAutoUpdate: boolean): boolean {
-    return isBetaBuild && !disableAutoUpdate;
+export function shouldHandleReleasePush(disableAutoUpdate: boolean): boolean {
+    return !disableAutoUpdate;
 }
 
 export function toUpdateWsUrl(
@@ -156,19 +156,19 @@ export const useCheckForUpdates = () => {
     disableAutoUpdateRef.current = disableAutoUpdate;
 
     const query = useGithubLatestRelease({
-        enabled: !IS_BETA_BUILD && !isWindowsStoreBuild,
+        enabled: !isElectron() && !isWindowsStoreBuild,
         refetchInterval: CHECK_FOR_UPDATES_INTERVAL_MS,
         refetchIntervalInBackground: true,
     });
 
     useEffect(() => {
-        if (!IS_BETA_BUILD && !isWindowsStoreBuild && query.data) {
+        if (!isElectron() && !isWindowsStoreBuild && query.data) {
             setLatestVersion(parseVersionFromTag(query.data.tag_name));
         }
     }, [isWindowsStoreBuild, query.data, setLatestVersion]);
 
     useEffect(() => {
-        if (!IS_BETA_BUILD || !isElectron() || disableAutoUpdate || isWindowsStoreBuild) {
+        if (!isElectron() || disableAutoUpdate || isWindowsStoreBuild) {
             return undefined;
         }
 
@@ -336,7 +336,7 @@ export const useCheckForUpdates = () => {
                     if (
                         parsed.type === 'release' &&
                         typeof parsed.version === 'string' &&
-                        shouldHandleReleasePush(IS_BETA_BUILD, disableAutoUpdateRef.current)
+                        shouldHandleReleasePush(disableAutoUpdateRef.current)
                     ) {
                         handleReleasePush(parsed.version);
                     } else if (parsed.type === 'access' && typeof parsed.disabled === 'boolean') {

@@ -144,7 +144,7 @@ linux:
           arch:
               - x64
     category: AudioVideo;Audio;Player
-    icon: assets/icons/icon.png
+    icon: assets/icons
     vendor: OX Music
     maintainer: OX Music <371218001+byarjun@users.noreply.github.com>
 
@@ -153,6 +153,7 @@ appImage:
 
 deb:
     artifactName: ox-music_${version}_amd64.${ext}
+    afterInstall: build/linux/after-install.tpl
     afterRemove: build/linux/after-remove.tpl
 
 toolsets:
