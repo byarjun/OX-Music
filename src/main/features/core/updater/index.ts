@@ -3,7 +3,15 @@ import type { ProgressInfo, UpdateCheckResult, UpdateInfo } from 'electron-updat
 
 import { app, ipcMain } from 'electron';
 import { AppImageUpdater, autoUpdater, MacUpdater, NsisUpdater } from 'electron-updater';
+import os from 'node:os';
+import path from 'node:path';
 import semver from 'semver';
+
+import {
+    installLinuxDebViaPolkit,
+    isLinuxDebInstall,
+    resolvePendingDebPath,
+} from '../../linux/deb-updater';
 
 import { disableAutoUpdates, isLinux, isMacOS, isWindowsStore } from '/@/main/env';
 import { store } from '/@/main/features/core/settings';
@@ -564,6 +572,52 @@ export function createUpdaterController(options: UpdaterControllerOptions) {
         const updater = activeUpdater ?? ensureConfiguredUpdater();
         if (!isUpdaterEnvironmentActive(updater)) {
             return false;
+        }
+
+        if (isLinux() && isLinuxDebInstall() && process.getuid?.() !== 0) {
+            const helperFile = (
+                updater as unknown as { downloadedUpdateHelper?: { file?: null | string } }
+            ).downloadedUpdateHelper?.file;
+            const cacheDir =
+                process.env.XDG_CACHE_HOME && path.isAbsolute(process.env.XDG_CACHE_HOME)
+                    ? process.env.XDG_CACHE_HOME
+                    : path.join(os.homedir(), '.cache');
+            const debPath = resolvePendingDebPath({
+                cacheDir,
+                helperFile,
+                version: state.downloadedVersion,
+            });
+            if (debPath) {
+                log.info('Installing downloaded .deb update via Polkit (systemd-run)', {
+                    version: state.downloadedVersion,
+                });
+                setState({ error: null, status: 'installing' });
+                setImmediate(() => {
+                    void installLinuxDebViaPolkit({ debPath }).then((result) => {
+                        if (result.ok) {
+                            log.info('Deb update installed; relaunching OX Music', {
+                                version: state.downloadedVersion,
+                            });
+                            onBeforeInstall();
+                            app.relaunch({ execPath: process.execPath });
+                            app.quit();
+                            return;
+                        }
+                        if (result.cancelled) {
+                            log.info('Deb update cancelled by user');
+                            setState({ error: null, status: 'downloaded' });
+                            return;
+                        }
+                        log.error('Deb update failed', { error: result.error });
+                        onInstallAborted?.();
+                        setState({
+                            error: result.error || 'Could not install update.',
+                            status: 'error',
+                        });
+                    });
+                });
+                return true;
+            }
         }
 
         log.info('Installing downloaded update and restarting', {
