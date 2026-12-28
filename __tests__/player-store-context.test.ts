@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { mockEndOfQueueHandler, mockManualNextAtEndHandler } = vi.hoisted(() => ({
+const { mockEndOfQueueHandler, mockManualNextAtEndHandler, mockSettingsState } = vi.hoisted(() => ({
     mockEndOfQueueHandler: vi.fn(),
     mockManualNextAtEndHandler: vi.fn(),
+    mockSettingsState: { resume: false },
 }));
 
 vi.mock(
@@ -63,7 +64,7 @@ vi.mock('/@/renderer/store/settings.store', () => ({
     useSettingsStore: {
         getState: () => ({
             general: {
-                resume: false,
+                resume: mockSettingsState.resume,
                 skipButtons: {
                     skipBackwardSeconds: 5,
                     skipForwardSeconds: 5,
@@ -106,7 +107,7 @@ import {
     usePlayerStoreBase,
 } from '../src/renderer/store/player.store';
 import { LibraryItem, Song } from '../src/shared/types/domain-types';
-import { Play, PlayerRepeat, PlayerStatus } from '../src/shared/types/types';
+import { Play, PlayerRepeat, PlayerShuffle, PlayerStatus } from '../src/shared/types/types';
 
 function makeSong(id: string, overrides: Partial<Song> = {}): Song {
     return {
@@ -400,6 +401,62 @@ describe('Real Zustand usePlayerStoreBase PlaybackContext & Transitions', () => 
             );
         } finally {
             unsubscribe();
+        }
+    });
+
+    it('defaults repeat and shuffle to off and clears them across persist/rehydrate while preserving the unshuffled index', () => {
+        const persistOptions = usePlayerStoreBase.persist.getOptions();
+        const currentState = usePlayerStoreBase.getState();
+
+        expect(currentState.player.repeat).toBe(PlayerRepeat.NONE);
+        expect(currentState.player.shuffle).toBe(PlayerShuffle.NONE);
+
+        const merged = persistOptions.merge!(
+            {
+                player: {
+                    index: 1,
+                    repeat: PlayerRepeat.ALL,
+                    shuffle: PlayerShuffle.TRACK,
+                    volume: 55,
+                },
+                queue: {
+                    default: ['a', 'b', 'c'],
+                    priority: [],
+                    shuffled: [2, 0, 1],
+                    songs: {},
+                },
+            },
+            currentState,
+        ) as typeof currentState;
+
+        expect(merged.player.repeat).toBe(PlayerRepeat.NONE);
+        expect(merged.player.shuffle).toBe(PlayerShuffle.NONE);
+        expect(merged.player.index).toBe(0);
+        expect(merged.queue.shuffled).toEqual([]);
+
+        mockSettingsState.resume = true;
+        try {
+            const partialized = persistOptions.partialize!({
+                ...currentState,
+                player: {
+                    ...currentState.player,
+                    index: 2,
+                    repeat: PlayerRepeat.ONE,
+                    shuffle: PlayerShuffle.TRACK,
+                },
+                queue: {
+                    default: ['a', 'b', 'c'],
+                    priority: [],
+                    shuffled: [2, 0, 1],
+                    songs: {},
+                },
+            }) as { player: Record<string, unknown> };
+
+            expect('repeat' in partialized.player).toBe(false);
+            expect('shuffle' in partialized.player).toBe(false);
+            expect(partialized.player.index).toBe(1);
+        } finally {
+            mockSettingsState.resume = false;
         }
     });
 });

@@ -56,7 +56,7 @@ describe('OX Music Analytics desktop client', () => {
         const credEvents: Array<null | { baseUrl: string; installId: string; token: string }> = [];
         const client = createAnalyticsClient({
             appVersion: '1.17.2-beta.10',
-            baseUrl: 'https://ox-music-analytics.ox-music.workers.dev',
+            baseUrl: 'https://analytics.example.com',
             fetchImpl: fetchMock as unknown as typeof fetch,
             onCredentialsChange: (creds) => {
                 credEvents.push(creds);
@@ -117,7 +117,7 @@ describe('OX Music Analytics desktop client', () => {
         const credEvents: Array<null | { baseUrl: string; installId: string; token: string }> = [];
         const client = createAnalyticsClient({
             appVersion: '1.17.1-beta.9',
-            baseUrl: 'https://ox-music-analytics.ox-music.workers.dev',
+            baseUrl: 'https://analytics.example.com',
             fetchImpl: fetchMock as unknown as typeof fetch,
             onCredentialsChange: (creds) => {
                 credEvents.push(creds);
@@ -128,7 +128,7 @@ describe('OX Music Analytics desktop client', () => {
 
         expect(client.getStatus()).toEqual({ configured: true, enabled: true });
         await expect(client.setEnabled(true)).resolves.toBe(true);
-        expect(calls[0].url).toBe('https://ox-music-analytics.ox-music.workers.dev/v1/register');
+        expect(calls[0].url).toBe('https://analytics.example.com/v1/register');
         expect(calls[0].body.installId).not.toBe('00000000-0000-4000-8000-000000000001');
         expect(Object.keys(calls[0].body).sort()).toEqual([
             'appVersion',
@@ -169,7 +169,7 @@ describe('OX Music Analytics desktop client', () => {
         });
         const client = createAnalyticsClient({
             appVersion: '1.17.1-beta.9',
-            baseUrl: 'https://ox-music-analytics.ox-music.workers.dev',
+            baseUrl: 'https://analytics.example.com',
             fetchImpl: fetchMock as unknown as typeof fetch,
             osInfo: () => ({ os: 'Linux', osVersion: 'Ubuntu 26.10' }),
             store,
@@ -204,7 +204,7 @@ describe('OX Music Analytics desktop client', () => {
 
         const client = createAnalyticsClient({
             appVersion: '1.17.2-beta.2',
-            baseUrl: 'https://ox-music-analytics.ox-music.workers.dev',
+            baseUrl: 'https://analytics.example.com',
             fetchImpl: fetchMock as unknown as typeof fetch,
             osInfo: () => ({ os: 'Windows', osVersion: 'Windows 11' }),
             store,
@@ -255,7 +255,7 @@ describe('OX Music Analytics desktop client', () => {
 
         const client = createAnalyticsClient({
             appVersion: '1.17.2-beta.7',
-            baseUrl: 'https://ox-music-analytics.ox-music.workers.dev',
+            baseUrl: 'https://analytics.example.com',
             fetchImpl: fetchMock as unknown as typeof fetch,
             osInfo: () => ({ os: 'Linux', osVersion: 'Ubuntu 26.10' }),
             store,
@@ -305,7 +305,7 @@ describe('OX Music Analytics desktop client', () => {
 
         const client = createAnalyticsClient({
             appVersion: '1.17.2-beta.9',
-            baseUrl: 'https://ox-music-analytics.ox-music.workers.dev',
+            baseUrl: 'https://analytics.example.com',
             fetchImpl: fetchMock as unknown as typeof fetch,
             osInfo: () => ({ os: 'Linux', osVersion: 'Ubuntu 26.10' }),
             store,
@@ -368,7 +368,7 @@ describe('OX Music Analytics desktop client', () => {
 
         const client = createAnalyticsClient({
             appVersion: '1.17.2-beta.9',
-            baseUrl: 'https://ox-music-analytics.ox-music.workers.dev',
+            baseUrl: 'https://analytics.example.com',
             fetchImpl: fetchMock as unknown as typeof fetch,
             logWarn: (message, meta) => {
                 warnings.push({ message, meta });

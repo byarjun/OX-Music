@@ -24,6 +24,7 @@ export function cleanQueueForPersistence(queue: QueueData): QueueData {
 
     return {
         ...queue,
+        shuffled: [],
         songs: cleanedSongs,
     };
 }

@@ -2165,10 +2165,28 @@ export const usePlayerStoreBase = createWithEqualityFn<PlayerState>()(
         ),
         {
             merge: (persistedState: any, currentState: any) => {
-                const merged = merge(currentState, persistedState);
+                const merged = merge({}, currentState, persistedState);
 
                 if (merged.player) {
                     merged.player.volume = Math.min(100, Math.max(0, merged.player.volume));
+                    if (
+                        merged.player.shuffle === PlayerShuffle.TRACK &&
+                        Array.isArray(merged.queue?.shuffled) &&
+                        merged.player.index >= 0 &&
+                        merged.player.index < merged.queue.shuffled.length
+                    ) {
+                        const queuePosition = merged.queue.shuffled[merged.player.index];
+                        if (typeof queuePosition === 'number') {
+                            merged.player.index = queuePosition;
+                        }
+                    }
+                    // Repeat and shuffle should always start disabled on app launch.
+                    merged.player.repeat = PlayerRepeat.NONE;
+                    merged.player.shuffle = PlayerShuffle.NONE;
+                }
+
+                if (merged.queue && Array.isArray(merged.queue.shuffled)) {
+                    merged.queue.shuffled = [];
                 }
 
                 if (!merged.playbackContext || typeof merged.playbackContext !== 'object') {
@@ -2201,10 +2219,9 @@ export const usePlayerStoreBase = createWithEqualityFn<PlayerState>()(
             partialize: (state) => {
                 const shouldRestorePlayQueue = useSettingsStore.getState().general.resume;
 
-                // Exclude playerNum and status from stored player object
-                // These are not needed to be stored since they are ephemeral properties
-                // Note: timestamp is now in a separate store and doesn't need to be excluded here
-                const excludedPlayerKeys = ['playerNum', 'status'];
+                // Exclude ephemeral playback flags so repeat/shuffle always default to off on launch.
+                // Note: timestamp is now in a separate store and doesn't need to be excluded here.
+                const excludedPlayerKeys = ['playerNum', 'repeat', 'shuffle', 'status'];
 
                 // If we're not restoring the play queue, we don't need the index property
                 // (it is meaningless without the queue)
@@ -2217,6 +2234,18 @@ export const usePlayerStoreBase = createWithEqualityFn<PlayerState>()(
                         ([key]) => !excludedPlayerKeys.includes(key),
                     ),
                 ) as typeof state.player;
+
+                if (
+                    shouldRestorePlayQueue &&
+                    state.player.shuffle === PlayerShuffle.TRACK &&
+                    state.player.index >= 0 &&
+                    state.player.index < state.queue.shuffled.length
+                ) {
+                    const queuePosition = state.queue.shuffled[state.player.index];
+                    if (queuePosition !== undefined) {
+                        player.index = queuePosition;
+                    }
+                }
 
                 if (!shouldRestorePlayQueue) {
                     return { player };

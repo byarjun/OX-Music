@@ -42,17 +42,11 @@ describe('update push helpers', () => {
     });
 
     it('converts analytics base URLs to WebSocket update endpoints', () => {
-        expect(toUpdateWsUrl('https://ox-music-analytics.ox-music.workers.dev/', 'beta')).toBe(
-            'wss://ox-music-analytics.ox-music.workers.dev/v1/updates/ws?channel=beta',
+        expect(toUpdateWsUrl('https://analytics.example.com/', 'beta')).toBe(
+            'wss://analytics.example.com/v1/updates/ws?channel=beta',
         );
-        expect(
-            toUpdateWsUrl(
-                'https://ox-music-analytics.ox-music.workers.dev/',
-                'beta',
-                'ox-12ab34cd',
-            ),
-        ).toBe(
-            'wss://ox-music-analytics.ox-music.workers.dev/v1/updates/ws?channel=beta&handle=ox-12ab34cd',
+        expect(toUpdateWsUrl('https://analytics.example.com/', 'beta', 'ox-12ab34cd')).toBe(
+            'wss://analytics.example.com/v1/updates/ws?channel=beta&handle=ox-12ab34cd',
         );
         expect(toUpdateWsUrl('http://localhost:8787', 'latest', 'bad-handle')).toBe(
             'ws://localhost:8787/v1/updates/ws?channel=latest',
