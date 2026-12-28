@@ -10,9 +10,7 @@ import styles from './library-header.module.css';
 
 import { getItemImageUrl, ItemImage } from '/@/renderer/components/item-image/item-image';
 import { useIsPlayerFetching } from '/@/renderer/features/player/context/player-context';
-import {
-    PlayTextButton,
-} from '/@/renderer/features/shared/components/play-button';
+import { PlayTextButton } from '/@/renderer/features/shared/components/play-button';
 import { LONG_PRESS_PLAY_BEHAVIOR } from '/@/renderer/features/shared/components/play-button-group';
 import { usePlayButtonClick } from '/@/renderer/features/shared/hooks/use-play-button-click';
 import { useIsMutatingCreateFavorite } from '/@/renderer/features/shared/mutations/create-favorite-mutation';
@@ -387,7 +385,9 @@ export const LibraryHeaderMenu = ({
                         onClick={onFavorite}
                         radius="xl"
                         size="lg"
-                        tooltip={{ label: favorite ? t('action.unfavorite') : t('action.favorite') }}
+                        tooltip={{
+                            label: favorite ? t('action.unfavorite') : t('action.favorite'),
+                        }}
                         variant="default"
                     />
                 )}

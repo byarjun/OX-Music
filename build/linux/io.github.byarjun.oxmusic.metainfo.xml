@@ -34,6 +34,6 @@
     <category>Music</category>
   </categories>
   <releases>
-    <release date="2026-12-27" type="development" version="1.17.1-beta.9"></release>
+    <release date="2026-12-28" type="stable" version="1.0.0"></release>
   </releases>
 </component>

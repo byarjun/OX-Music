@@ -200,6 +200,7 @@ export const AlbumArtistDetailHeader = forwardRef<HTMLDivElement, AlbumArtistDet
                 artistReleaseTypeItems,
                 t,
                 albumArtistId,
+                artistId,
             ],
         );
 
