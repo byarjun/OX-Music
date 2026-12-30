@@ -29,7 +29,16 @@ html {
     font-size: var(--theme-root-font-size);
     font-variant-numeric: tabular-nums;
     color: var(--theme-colors-foreground);
+    user-select: none;
     background: var(--theme-colors-background);
+}
+
+input,
+textarea,
+[contenteditable='true'],
+[contenteditable=''],
+[data-selectable='true'] {
+    user-select: text;
 }
 
 input,

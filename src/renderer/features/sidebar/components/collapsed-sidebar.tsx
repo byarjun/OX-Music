@@ -1,6 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
 import clsx from 'clsx';
-import isElectron from 'is-electron';
 import {
     MouseEvent,
     ReactNode,
@@ -43,7 +42,6 @@ import {
     syncRailOrder,
     toArtistRailId,
 } from '/@/renderer/features/sidebar/utils/playlist-rail-order';
-import { openSystemMonitorModal } from '/@/renderer/features/system-monitor/components/system-monitor-modal';
 import { AppRoute } from '/@/renderer/router/routes';
 import { useCurrentServer, usePlaybackSettings, useWindowSettings } from '/@/renderer/store';
 import { useProfileStore } from '/@/renderer/store/profile.store';
@@ -755,28 +753,6 @@ export const CollapsedSidebar = () => {
                 <div aria-hidden="true" className={styles.bottomDivider} />
 
                 <div className={styles.utilityDock}>
-                    {isElectron() ? (
-                        <Tooltip
-                            label={t('page.sidebar.monitor', 'Monitor')}
-                            openDelay={0}
-                            position="right"
-                            withinPortal
-                        >
-                            <button
-                                aria-label={t('page.sidebar.monitor', 'Monitor')}
-                                className={styles.monitorButton}
-                                onClick={openSystemMonitorModal}
-                                type="button"
-                            >
-                                <Icon color="primary" icon="activity" size={20} />
-                            </button>
-                        </Tooltip>
-                    ) : null}
-
-                    {isElectron() ? (
-                        <div aria-hidden="true" className={styles.utilityDivider} />
-                    ) : null}
-
                     <Tooltip
                         label={equalizerEnabled ? 'Equalizer (On)' : 'Equalizer'}
                         openDelay={0}

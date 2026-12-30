@@ -1,17 +1,12 @@
 import type { FormEvent } from 'react';
 
 import clsx from 'clsx';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 
 import styles from './welcome-onboarding.module.css';
 
 import oxLogoUrl from '/@/renderer/assets/ox-logo.png';
 import { HOME_LANGUAGE_OPTIONS } from '/@/renderer/features/home/utils/ox-home-engine';
-import {
-    playDefaultStarboySong,
-    prefetchDefaultStarboySong,
-} from '/@/renderer/features/onboarding/utils/play-default-starboy';
-import { usePlayer } from '/@/renderer/features/player/context/player-context';
 import {
     HOME_LANGUAGE_STORAGE_KEY,
     isValidOnboardingName,
@@ -23,11 +18,7 @@ import { useProfileStore } from '/@/renderer/store/profile.store';
 import { Icon } from '/@/shared/components/icon/icon';
 
 export const WelcomeOnboarding = () => {
-    const player = usePlayer();
-    const { completeNameOnly, completeWelcome, markStarboyPlayed } = useOnboardingStore(
-        (state) => state.actions,
-    );
-    const starboyPlayed = useOnboardingStore((state) => state.starboyPlayed);
+    const { completeNameOnly, completeWelcome } = useOnboardingStore((state) => state.actions);
     const currentDisplayName = useProfileStore((state) => state.displayName);
     const setDisplayName = useProfileStore((state) => state.actions.setDisplayName);
 
@@ -39,13 +30,6 @@ export const WelcomeOnboarding = () => {
     const [nameError, setNameError] = useState<null | string>(null);
     const [draftLanguages, setDraftLanguages] = useState<string[]>([]);
     const [languageError, setLanguageError] = useState<null | string>(null);
-
-    useEffect(() => {
-        if (step === 'languages') {
-            // Warm up Starboy lookup quietly while user picks languages
-            prefetchDefaultStarboySong();
-        }
-    }, [step]);
 
     const handleNameSubmit = useCallback(
         (event: FormEvent) => {
@@ -111,20 +95,7 @@ export const WelcomeOnboarding = () => {
         window.dispatchEvent(new CustomEvent('ox:languages-updated', { detail: nextLanguages }));
 
         completeWelcome();
-
-        if (!starboyPlayed) {
-            markStarboyPlayed();
-            void playDefaultStarboySong(player.addToQueueByData);
-        }
-    }, [
-        completeWelcome,
-        draftLanguages,
-        draftName,
-        markStarboyPlayed,
-        player.addToQueueByData,
-        setDisplayName,
-        starboyPlayed,
-    ]);
+    }, [completeWelcome, draftLanguages, draftName, setDisplayName]);
 
     const friendlyName = sanitizeOnboardingName(draftName) || 'there';
     const hasValidName = isValidOnboardingName(draftName);

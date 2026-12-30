@@ -338,7 +338,7 @@ export function createAnalyticsClient(deps: AnalyticsClientDeps) {
                 deps.store.set(ANALYTICS_STORE_KEYS.installId, data.installId);
             }
             deps.store.set(ANALYTICS_STORE_KEYS.deviceToken, data.deviceToken);
-            if (deviceKey) {
+            if (deviceKey && res.headers.get('x-device-key-synced') !== '0') {
                 deps.store.set(ANALYTICS_STORE_KEYS.deviceKeySynced, deviceKey);
             }
             const handle = data.publicHandle || res.headers.get('x-public-handle');
@@ -529,7 +529,7 @@ export function createAnalyticsClient(deps: AnalyticsClientDeps) {
                     heartbeatIntervalSec = remoteInterval;
                     syncHeartbeatTimer();
                 }
-                if (unsyncedDeviceKey) {
+                if (unsyncedDeviceKey && res.headers.get('x-device-key-synced') !== '0') {
                     deps.store.set(ANALYTICS_STORE_KEYS.deviceKeySynced, unsyncedDeviceKey);
                 }
                 lastSent = {

@@ -62,6 +62,7 @@ import { useIsOnline, usePlayerSong, usePlayerStatus } from '/@/renderer/store';
 import { isLocalSongId } from '/@/renderer/store/network.store';
 import { ExplicitIndicator } from '/@/shared/components/explicit-indicator/explicit-indicator';
 import { Icon } from '/@/shared/components/icon/icon';
+import { SmartCoverImg } from '/@/shared/components/image/smart-cover-img';
 import { ExplicitStatus, LibraryItem } from '/@/shared/types/domain-types';
 import { Play, PlayerStatus } from '/@/shared/types/types';
 
@@ -889,7 +890,7 @@ const AllResultsView = ({
                                 >
                                     <div className={styles.topResultArtistWrap}>
                                         {topArtwork ? (
-                                            <img
+                                            <SmartCoverImg
                                                 alt={topResult.title}
                                                 className={styles.topResultArtwork}
                                                 src={topArtwork}
@@ -932,7 +933,7 @@ const AllResultsView = ({
                                 >
                                     <div className={styles.topResultArtworkWrap}>
                                         {topArtwork ? (
-                                            <img
+                                            <SmartCoverImg
                                                 alt={topResult.title}
                                                 className={styles.topResultArtwork}
                                                 src={topArtwork}
@@ -1452,7 +1453,7 @@ const SearchAlbumCard = ({
         >
             <div className={styles.mediaCardArtworkWrapper}>
                 {thumb ? (
-                    <img
+                    <SmartCoverImg
                         alt={album.title}
                         className={styles.mediaCardArtwork}
                         loading="lazy"
@@ -1578,7 +1579,7 @@ const SearchPlaylistCard = ({
         >
             <div className={styles.mediaCardArtworkWrapper}>
                 {thumb ? (
-                    <img
+                    <SmartCoverImg
                         alt={playlist.title}
                         className={styles.mediaCardArtwork}
                         loading="lazy"
@@ -1677,7 +1678,12 @@ const SongRow = ({
         >
             <div className={styles.songThumbContainer}>
                 {thumb ? (
-                    <img alt={song.title} className={styles.songThumb} loading="lazy" src={thumb} />
+                    <SmartCoverImg
+                        alt={song.title}
+                        className={styles.songThumb}
+                        loading="lazy"
+                        src={thumb}
+                    />
                 ) : (
                     <div className={styles.artworkFallbackBox}>
                         <Icon icon="itemSong" size="sm" />

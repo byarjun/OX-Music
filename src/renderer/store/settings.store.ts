@@ -561,7 +561,7 @@ export const GeneralSettingsSchema = z.object({
     pathReplace: z.string(),
     pathReplaceWith: z.string(),
     playButtonBehavior: z.nativeEnum(Play),
-    playerbarLiquidGlass: z.boolean().default(true),
+    playerbarLiquidGlass: z.boolean().default(false),
     playerbarLiquidGlassAmount: z.number().min(0).max(100).default(65),
     playerbarOpenDrawer: z.boolean(),
     playerbarSlider: PlayerbarSliderSchema,
@@ -1321,7 +1321,7 @@ const platformDefaultWindowBarStyle: Platform = getPlatformDefaultWindowBarStyle
 const IS_BETA_BUILD = packageJson.version.includes('-beta');
 
 const DEFAULT_LYRICS_DISPLAY_SETTINGS = {
-    fontSize: 24,
+    fontSize: 0,
     fontSizeUnsync: 24,
     gap: 24,
     gapUnsync: 24,
@@ -1415,7 +1415,7 @@ const initialState: SettingsState = {
         pathReplace: '',
         pathReplaceWith: '',
         playButtonBehavior: Play.NOW,
-        playerbarLiquidGlass: true,
+        playerbarLiquidGlass: false,
         playerbarLiquidGlassAmount: 65,
         playerbarOpenDrawer: false,
         playerbarSlider: {
@@ -2122,6 +2122,7 @@ const initialState: SettingsState = {
     lyricsDisplay: {
         compact: { ...DEFAULT_LYRICS_DISPLAY_SETTINGS },
         default: { ...DEFAULT_LYRICS_DISPLAY_SETTINGS },
+        mobile: { ...DEFAULT_LYRICS_DISPLAY_SETTINGS },
         sidebar: { ...DEFAULT_LYRICS_DISPLAY_SETTINGS },
     },
     playback: {
@@ -3098,10 +3099,27 @@ export const useSettingsStore = createWithEqualityFn<SettingsSlice>()(
                     state.general.zoomFactor = 100;
                 }
 
+                // Convert legacy magic 24px font-size sentinel to 0 (Auto) so users can genuinely select 24px.
+                if (
+                    version < 48 &&
+                    state.lyricsDisplay &&
+                    typeof state.lyricsDisplay === 'object'
+                ) {
+                    for (const key of Object.keys(state.lyricsDisplay)) {
+                        const entry = state.lyricsDisplay[key];
+                        if (entry && entry.fontSize === 24) {
+                            entry.fontSize = 0;
+                        }
+                    }
+                    if (!state.lyricsDisplay.mobile) {
+                        state.lyricsDisplay.mobile = { ...DEFAULT_LYRICS_DISPLAY_SETTINGS };
+                    }
+                }
+
                 return persistedState;
             },
             name: 'store_settings',
-            version: 47,
+            version: 48,
         },
     ),
 );
@@ -3119,7 +3137,7 @@ export const useVisualEffects = () =>
     useSettingsStore((state) => state.general.visualEffects ?? true);
 
 export const usePlayerbarLiquidGlass = () =>
-    useSettingsStore((state) => state.general.playerbarLiquidGlass ?? true);
+    useSettingsStore((state) => state.general.playerbarLiquidGlass ?? false);
 
 export const usePlayerbarLiquidGlassAmount = () =>
     useSettingsStore((state) => state.general.playerbarLiquidGlassAmount ?? 65);

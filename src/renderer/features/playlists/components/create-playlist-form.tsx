@@ -1,6 +1,9 @@
+import clsx from 'clsx';
 import { t } from 'i18next';
 import { MouseEvent, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+
+import styles from './create-playlist-form.module.css';
 
 import { cacheOxSongs } from '/@/renderer/api/catalog/catalog-controller';
 import { OX_CATALOG_SERVER_ID } from '/@/renderer/api/catalog/catalog-data-adapter';
@@ -8,22 +11,19 @@ import {
     PlaylistQueryBuilder,
     PlaylistQueryBuilderRef,
 } from '/@/renderer/features/playlists/components/playlist-query-builder';
-import { PlaylistCoverField } from '/@/renderer/features/playlists/components/update-playlist-form';
 import { useAddToPlaylist } from '/@/renderer/features/playlists/mutations/add-to-playlist-mutation';
 import { useCreatePlaylist } from '/@/renderer/features/playlists/mutations/create-playlist-mutation';
 import { useUploadPlaylistImage } from '/@/renderer/features/playlists/mutations/upload-playlist-image-mutation';
 import { convertQueryGroupToNDQuery } from '/@/renderer/features/playlists/utils';
 import { useCurrentServer } from '/@/renderer/store';
 import { hasFeature } from '/@/shared/api/utils';
-import { Flex } from '/@/shared/components/flex/flex';
-import { Group } from '/@/shared/components/group/group';
+import { DragDropZone } from '/@/shared/components/drag-drop-zone/drag-drop-zone';
+import { FileButton } from '/@/shared/components/file-button/file-button';
+import { Icon } from '/@/shared/components/icon/icon';
 import { closeAllModals, openModal } from '/@/shared/components/modal/modal';
-import { ModalButton } from '/@/shared/components/modal/model-shared';
 import { Stack } from '/@/shared/components/stack/stack';
 import { Switch } from '/@/shared/components/switch/switch';
-import { TextInput } from '/@/shared/components/text-input/text-input';
 import { Text } from '/@/shared/components/text/text';
-import { Textarea } from '/@/shared/components/textarea/textarea';
 import { toast } from '/@/shared/components/toast/toast';
 import { useForm } from '/@/shared/hooks/use-form';
 import {
@@ -34,6 +34,8 @@ import {
     SongListSort,
 } from '/@/shared/types/domain-types';
 import { ServerFeature } from '/@/shared/types/features-types';
+
+const MAX_NAME_LENGTH = 80;
 
 interface CreatePlaylistFormProps {
     onCancel: () => void;
@@ -88,8 +90,6 @@ export const CreatePlaylistForm = ({ onCancel, songs }: CreatePlaylistFormProps)
 
         const smartPlaylist = queryBuilderRef.current?.getFilters();
 
-        // New syntax: sortBy is now a single string with comma-separated fields and +/- prefix
-        // e.g., "+album,-year" means sort by album ascending, then year descending
         const sortValue =
             isSmartPlaylist && smartPlaylist?.extraFilters?.sortBy?.[0]
                 ? smartPlaylist.extraFilters.sortBy[0]
@@ -101,7 +101,6 @@ export const CreatePlaylistForm = ({ onCancel, songs }: CreatePlaylistFormProps)
                       ...convertQueryGroupToNDQuery(smartPlaylist.filters),
                       limit: smartPlaylist.extraFilters.limit,
                       limitPercent: smartPlaylist.extraFilters.limitPercent,
-                      // order field is now optional - sort direction is embedded in sort field
                       sort: sortValue || '+dateAdded',
                   }
                 : undefined;
@@ -167,46 +166,172 @@ export const CreatePlaylistForm = ({ onCancel, songs }: CreatePlaylistFormProps)
         server.type === ServerType.NAVIDROME ||
         server.type === ServerType.SUBSONIC ||
         server.id === OX_CATALOG_SERVER_ID;
-    const isSubmitDisabled = !form.values.name.trim() || isSaving;
+    const isSmartSwitchDisplayed =
+        server?.type === ServerType.NAVIDROME &&
+        hasFeature(server, ServerFeature.PLAYLISTS_SMART) &&
+        !isPrefilledPlaylist;
+    const hasSwitches = isPublicDisplayed || isSmartSwitchDisplayed;
+    const nameValue = form.values.name ?? '';
+    const isSubmitDisabled = !nameValue.trim() || isSaving;
 
-    const mainFields = (
-        <>
-            <TextInput
-                data-autofocus
-                label={t('form.createPlaylist.input', {
-                    context: 'name',
-                })}
-                required
-                {...form.getInputProps('name')}
-            />
-            {isDescriptionDisplayed && (
-                <Textarea
-                    autosize
-                    label={t('form.createPlaylist.input', {
-                        context: 'description',
-                    })}
-                    minRows={3}
-                    placeholder={t('common.optional', 'Optional')}
-                    {...form.getInputProps('comment')}
+    const handleFileSelect = (file: File | null) => {
+        if (!file) return;
+        setPendingFile(file);
+    };
+
+    const nameLabel = t('form.createPlaylist.input', { context: 'name' });
+    const descLabel = t('form.createPlaylist.input', { context: 'description' });
+
+    const fieldNodes = (
+        <div className={styles.fields}>
+            <div className={styles.fieldGroup}>
+                <div className={styles.fieldLabelRow}>
+                    <label className={styles.fieldLabel} htmlFor="ox-create-playlist-name">
+                        {nameLabel}
+                    </label>
+                    {nameValue.length > 0 && (
+                        <span className={styles.fieldMeta}>
+                            {nameValue.length}/{MAX_NAME_LENGTH}
+                        </span>
+                    )}
+                </div>
+                <input
+                    autoComplete="off"
+                    className={styles.input}
+                    data-autofocus
+                    id="ox-create-playlist-name"
+                    maxLength={MAX_NAME_LENGTH}
+                    onChange={(e) => form.setFieldValue('name', e.currentTarget.value)}
+                    placeholder="Late night mix"
+                    required
+                    type="text"
+                    value={nameValue}
                 />
-            )}
-            <Group>
-                {isPublicDisplayed && (
-                    <Switch
-                        label={t('form.createPlaylist.input', {
-                            context: 'public',
-                        })}
-                        {...form.getInputProps('public', {
-                            type: 'checkbox',
-                        })}
+            </div>
+
+            {isDescriptionDisplayed && (
+                <div className={clsx(styles.fieldGroup, styles.fieldGroupGrow)}>
+                    <div className={styles.fieldLabelRow}>
+                        <label className={styles.fieldLabel} htmlFor="ox-create-playlist-desc">
+                            {descLabel}
+                        </label>
+                        <span className={styles.fieldMeta}>{t('common.optional', 'Optional')}</span>
+                    </div>
+                    <textarea
+                        className={styles.textarea}
+                        id="ox-create-playlist-desc"
+                        onChange={(e) => form.setFieldValue('comment', e.currentTarget.value)}
+                        placeholder="Add a short note or mood..."
+                        value={form.values.comment ?? ''}
                     />
-                )}
-                {server?.type === ServerType.NAVIDROME &&
-                    hasFeature(server, ServerFeature.PLAYLISTS_SMART) &&
-                    !isPrefilledPlaylist && (
+                </div>
+            )}
+        </div>
+    );
+
+    return (
+        <form className={styles.form} onSubmit={handleSubmit}>
+            <p className={styles.subtitle}>
+                {isPrefilledPlaylist
+                    ? `Save ${songs.length} selected ${songs.length === 1 ? 'track' : 'tracks'} into a new playlist.`
+                    : 'Give your playlist a cover, name, and optional note.'}
+            </p>
+
+            {step === 1 &&
+                (isCoverImageDisplayed ? (
+                    <div className={styles.grid}>
+                        <div
+                            className={clsx(
+                                styles.coverShell,
+                                pendingPreviewUrl && styles.coverShellFilled,
+                            )}
+                        >
+                            <DragDropZone
+                                accept="image/*"
+                                className={styles.coverDropzone}
+                                mode="file"
+                                onFileSelected={handleFileSelect}
+                            >
+                                {pendingPreviewUrl ? (
+                                    <>
+                                        <img
+                                            alt=""
+                                            className={styles.coverPreviewImg}
+                                            src={pendingPreviewUrl}
+                                        />
+                                        <div className={styles.coverOverlay}>
+                                            <FileButton
+                                                accept="image/*"
+                                                onChange={handleFileSelect}
+                                            >
+                                                {({ onClick }: { onClick: () => void }) => (
+                                                    <button
+                                                        className={styles.coverOverlayBtn}
+                                                        onClick={onClick}
+                                                        type="button"
+                                                    >
+                                                        <Icon icon="edit" size={14} />
+                                                        <span>Change</span>
+                                                    </button>
+                                                )}
+                                            </FileButton>
+                                            <button
+                                                aria-label="Remove cover"
+                                                className={clsx(
+                                                    styles.coverOverlayBtn,
+                                                    styles.coverOverlayBtnDanger,
+                                                )}
+                                                onClick={() => setPendingFile(null)}
+                                                type="button"
+                                            >
+                                                <Icon icon="delete" size={14} />
+                                            </button>
+                                        </div>
+                                    </>
+                                ) : (
+                                    <FileButton accept="image/*" onChange={handleFileSelect}>
+                                        {({ onClick }: { onClick: () => void }) => (
+                                            <button
+                                                className={styles.coverEmptyBtn}
+                                                onClick={onClick}
+                                                type="button"
+                                            >
+                                                <span className={styles.coverIconBadge}>
+                                                    <Icon icon="uploadImage" size={20} />
+                                                </span>
+                                                <span className={styles.coverCta}>Add cover</span>
+                                                <span className={styles.coverHint}>
+                                                    Click or drop image
+                                                </span>
+                                            </button>
+                                        )}
+                                    </FileButton>
+                                )}
+                            </DragDropZone>
+                        </div>
+
+                        {fieldNodes}
+                    </div>
+                ) : (
+                    <div className={styles.gridSingle}>{fieldNodes}</div>
+                ))}
+
+            {step === 1 && hasSwitches && (
+                <div className={styles.switchesBar}>
+                    {isPublicDisplayed && (
+                        <Switch
+                            label={t('form.createPlaylist.input', {
+                                context: 'public',
+                            })}
+                            {...form.getInputProps('public', {
+                                type: 'checkbox',
+                            })}
+                        />
+                    )}
+                    {isSmartSwitchDisplayed && (
                         <Switch
                             checked={isSmartPlaylist}
-                            label="Is smart playlist?"
+                            label="Smart playlist"
                             onChange={(e) => {
                                 const next = e.currentTarget.checked;
                                 setIsSmartPlaylist(next);
@@ -216,74 +341,76 @@ export const CreatePlaylistForm = ({ onCancel, songs }: CreatePlaylistFormProps)
                             }}
                         />
                     )}
-            </Group>
-        </>
-    );
+                </div>
+            )}
 
-    return (
-        <form onSubmit={handleSubmit}>
-            <Stack>
-                {step === 1 &&
-                    (isCoverImageDisplayed ? (
-                        <Flex align="flex-start" gap="lg" wrap="wrap">
-                            <PlaylistCoverField
-                                onClearPending={() => setPendingFile(null)}
-                                onFileSelect={(file) => {
-                                    if (!file) return;
-                                    setPendingFile(file);
-                                }}
-                                pendingFile={pendingFile}
-                                pendingPreviewUrl={pendingPreviewUrl}
-                                size={172}
-                            />
-                            <Stack gap="sm" style={{ flex: '1 1 220px', minWidth: 0 }}>
-                                {mainFields}
-                            </Stack>
-                        </Flex>
-                    ) : (
-                        mainFields
-                    ))}
+            {isSmartPlaylist && step === 2 && (
+                <Stack pt="0.25rem">
+                    <Text fw={600} size="sm">
+                        Query Editor
+                    </Text>
+                    <PlaylistQueryBuilder
+                        limit={undefined}
+                        query={undefined}
+                        ref={queryBuilderRef}
+                        sortBy={[SongListSort.ALBUM]}
+                        sortOrder="asc"
+                    />
+                </Stack>
+            )}
 
-                {isSmartPlaylist && step === 2 && (
-                    <Stack pt="1rem">
-                        <Text>Query Editor</Text>
-                        <PlaylistQueryBuilder
-                            limit={undefined}
-                            query={undefined}
-                            ref={queryBuilderRef}
-                            sortBy={[SongListSort.ALBUM]}
-                            sortOrder="asc"
-                        />
-                    </Stack>
-                )}
+            <div className={styles.footer}>
+                <div className={styles.footerMeta}>
+                    {isSmartPlaylist ? (
+                        <span>Step {step} of 2</span>
+                    ) : isPrefilledPlaylist ? (
+                        <>
+                            <Icon icon="library" size={14} />
+                            <span>
+                                {songs.length} {songs.length === 1 ? 'track' : 'tracks'}
+                            </span>
+                        </>
+                    ) : null}
+                </div>
 
-                <Group justify="flex-end">
+                <div className={styles.footerActions}>
                     {isSmartPlaylist && step === 2 && (
-                        <ModalButton onClick={() => setStep(1)} px="2xl" uppercase variant="subtle">
+                        <button
+                            className={styles.btnCancel}
+                            disabled={isSaving}
+                            onClick={() => setStep(1)}
+                            type="button"
+                        >
                             Back
-                        </ModalButton>
+                        </button>
                     )}
-                    <ModalButton
+                    <button
+                        className={styles.btnCancel}
                         disabled={isSaving}
                         onClick={onCancel}
-                        px="2xl"
-                        uppercase
-                        variant="subtle"
+                        type="button"
                     >
                         {t('common.cancel')}
-                    </ModalButton>
-                    <ModalButton
-                        disabled={isSubmitDisabled}
-                        loading={isSaving}
-                        type="submit"
-                        variant="filled"
-                    >
-                        {isSmartPlaylist && step === 1 ? t('common.confirm') : t('common.create')}
-                    </ModalButton>
-                </Group>
-            </Stack>
+                    </button>
+                    <button className={styles.btnSubmit} disabled={isSubmitDisabled} type="submit">
+                        {isSaving
+                            ? 'Creating...'
+                            : isSmartPlaylist && step === 1
+                              ? 'Next'
+                              : t('common.create')}
+                    </button>
+                </div>
+            </div>
         </form>
     );
+};
+
+const createModalClassNames = {
+    body: styles.modalBody,
+    close: styles.modalClose,
+    content: styles.modalContent,
+    header: styles.modalHeader,
+    title: styles.modalTitle,
 };
 
 const getCreateModalSize = (server?: ServerListItem) => {
@@ -293,7 +420,7 @@ const getCreateModalSize = (server?: ServerListItem) => {
         !server ||
         server.id === OX_CATALOG_SERVER_ID
     ) {
-        return 'lg';
+        return 568;
     }
     return 'sm';
 };
@@ -306,6 +433,7 @@ export const openCreatePlaylistModal = (
 
     openModal({
         children: <CreatePlaylistForm onCancel={() => closeAllModals()} />,
+        classNames: createModalClassNames,
         size: getCreateModalSize(server),
         title: t('form.createPlaylist.title'),
     });
@@ -320,6 +448,7 @@ export const openCreatePrefilledPlaylistModal = (
 
     openModal({
         children: <CreatePlaylistForm onCancel={() => closeAllModals()} songs={songs} />,
+        classNames: createModalClassNames,
         size: getCreateModalSize(server),
         title: t('form.createPrefilledPlaylist.title'),
     });

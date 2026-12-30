@@ -598,6 +598,9 @@ export function createUpdaterController(options: UpdaterControllerOptions) {
                             log.info('Deb update installed; relaunching OX Music', {
                                 version: state.downloadedVersion,
                             });
+                            // Prevent electron-updater from running a redundant second pkexec dpkg -i on quit.
+                            updater.autoInstallOnAppQuit = false;
+                            autoUpdater.autoInstallOnAppQuit = false;
                             onBeforeInstall();
                             app.relaunch({ execPath: process.execPath });
                             app.quit();

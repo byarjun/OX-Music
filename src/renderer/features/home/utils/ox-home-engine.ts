@@ -1768,9 +1768,17 @@ export function selectPersonalizedAlbums(args: {
                 .join(', ') || '';
         if (!isRealAlbumMeta(cleanId, title, artistName)) return;
         if (excludeAlbumIds.has(cleanId) || !album.thumbnail) return;
-        const primaryArtistKey = normalizeTextToken(album.artists?.[0]?.name || artistName);
+        const primaryArtist = album.artists?.[0]?.name || artistName.split(',')[0] || artistName;
+        const primaryArtistKey = normalizeTextToken(primaryArtist);
         const sig = buildAlbumMergeSignature(title, artistName);
-        if (sig && excludedSigs.has(sig)) return;
+        const primarySig = buildAlbumMergeSignature(title, primaryArtist);
+        if (
+            (sig && excludedSigs.has(sig)) ||
+            (primarySig && excludedSigs.has(primarySig)) ||
+            (album.playlistId && excludeAlbumIds.has(album.playlistId))
+        ) {
+            return;
+        }
 
         // Compute personal affinity boost
         let artistAff = 0;

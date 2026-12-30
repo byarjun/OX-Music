@@ -744,7 +744,7 @@ export const Lyrics = ({
         (isWaitingToFetchLyrics || isLoading || isRefetching || isWaitingForRomaji);
     const hasNoLyrics = !displayLyrics;
     const [shouldFadeOut, setShouldFadeOut] = useState(false);
-    const isFullLyricsPage = !compact && settingsKey !== 'sidebar';
+    const isFullLyricsPage = !compact && settingsKey !== 'sidebar' && settingsKey !== 'mobile';
     const [showFullActions, setShowFullActions] = useState(false);
 
     useEffect(() => {
@@ -921,44 +921,46 @@ export const Lyrics = ({
                         </motion.div>
                     ) : null}
                 </AnimatePresence>
-                {!compact && (!isFullLyricsPage || showFullActions) && (
-                    <div
-                        className={clsx(styles.actionsContainer, {
-                            [styles.actionsContainerSidebar]: settingsKey === 'sidebar',
-                        })}
-                    >
-                        <LyricsActions
-                            alternates={alternates}
-                            attempts={attempts}
-                            currentSource={currentSource}
-                            hasLyrics={!!displayLyrics}
-                            index={indexToUse}
-                            isInstrumental={isInstrumental}
-                            isKaraoke={isKaraoke}
-                            languages={languages}
-                            offsetMs={displayOffsetMs}
-                            onExportLyrics={handleExportLyrics}
-                            onPickSource={handlePickSource}
-                            onRefreshSources={handleRefreshSources}
-                            onRemoveLyric={handleOnRemoveLyric}
-                            onSearchOverride={handleOnSearchOverride}
-                            onToggleOverlayLayer={handleToggleOverlayLayer}
-                            onTranslateLyric={
-                                translationApiProvider && translationApiKey
-                                    ? handleOnTranslateLyric
-                                    : undefined
-                            }
-                            onUpdateOffset={handleUpdateOffset}
-                            overlayLayers={overlayLayerToggles}
-                            selectedScore={selectedScore}
-                            setIndex={setIndex}
-                            settingsKey={settingsKey}
-                            synced={synced}
-                            syncLevel={syncLevel}
-                            visibleOverlayKeys={visibleOverlayKeys}
-                        />
-                    </div>
-                )}
+                {!compact &&
+                    settingsKey !== 'sidebar' &&
+                    (!isFullLyricsPage || showFullActions) && (
+                        <div
+                            className={clsx(styles.actionsContainer, {
+                                [styles.actionsContainerSidebar]: settingsKey === 'sidebar',
+                            })}
+                        >
+                            <LyricsActions
+                                alternates={alternates}
+                                attempts={attempts}
+                                currentSource={currentSource}
+                                hasLyrics={!!displayLyrics}
+                                index={indexToUse}
+                                isInstrumental={isInstrumental}
+                                isKaraoke={isKaraoke}
+                                languages={languages}
+                                offsetMs={displayOffsetMs}
+                                onExportLyrics={handleExportLyrics}
+                                onPickSource={handlePickSource}
+                                onRefreshSources={handleRefreshSources}
+                                onRemoveLyric={handleOnRemoveLyric}
+                                onSearchOverride={handleOnSearchOverride}
+                                onToggleOverlayLayer={handleToggleOverlayLayer}
+                                onTranslateLyric={
+                                    translationApiProvider && translationApiKey
+                                        ? handleOnTranslateLyric
+                                        : undefined
+                                }
+                                onUpdateOffset={handleUpdateOffset}
+                                overlayLayers={overlayLayerToggles}
+                                selectedScore={selectedScore}
+                                setIndex={setIndex}
+                                settingsKey={settingsKey}
+                                synced={synced}
+                                syncLevel={syncLevel}
+                                visibleOverlayKeys={visibleOverlayKeys}
+                            />
+                        </div>
+                    )}
             </div>
         </ComponentErrorBoundary>
     );

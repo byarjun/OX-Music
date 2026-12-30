@@ -508,9 +508,16 @@ describe('OX Music Analytics desktop client', () => {
             [ANALYTICS_STORE_KEYS.installId]: existingId,
         });
         const pingBodies: Array<Record<string, unknown>> = [];
+        let pingCount = 0;
         const pingFetch = vi.fn(async (_url: string | URL, init?: RequestInit) => {
+            pingCount += 1;
             pingBodies.push(JSON.parse(String(init?.body || '{}')) as Record<string, unknown>);
-            return new Response(null, { status: 204 });
+            return new Response(null, {
+                headers: {
+                    'x-device-key-synced': pingCount === 1 ? '0' : '1',
+                },
+                status: 204,
+            });
         });
         const legacyClient = createAnalyticsClient({
             appVersion: '1.0.4',
@@ -522,9 +529,15 @@ describe('OX Music Analytics desktop client', () => {
         });
         legacyClient.setPlaying(true);
         await vi.advanceTimersByTimeAsync(5_000);
+        // Server reported conflict (0), so client must NOT cache deviceKeySynced and must retry
+        expect(pingBodies[0]?.deviceKey).toBe(deviceKey);
+        expect(legacyStore.get(ANALYTICS_STORE_KEYS.deviceKeySynced)).toBeUndefined();
         legacyClient.setPlaying(false);
         await vi.advanceTimersByTimeAsync(5_000);
-        expect(pingBodies[0]?.deviceKey).toBe(deviceKey);
-        expect(pingBodies[1]?.deviceKey).toBeUndefined();
+        expect(pingBodies[1]?.deviceKey).toBe(deviceKey);
+        expect(legacyStore.get(ANALYTICS_STORE_KEYS.deviceKeySynced)).toBe(deviceKey);
+        legacyClient.setPlaying(true);
+        await vi.advanceTimersByTimeAsync(5_000);
+        expect(pingBodies[2]?.deviceKey).toBeUndefined();
     });
 });

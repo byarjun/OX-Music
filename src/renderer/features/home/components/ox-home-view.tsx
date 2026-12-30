@@ -114,6 +114,7 @@ import {
 } from '/@/renderer/utils/cover-palette';
 import { Button } from '/@/shared/components/button/button';
 import { AppIcon, Icon } from '/@/shared/components/icon/icon';
+import { SmartCoverImg } from '/@/shared/components/image/smart-cover-img';
 import { Modal } from '/@/shared/components/modal/modal';
 import { Spinner } from '/@/shared/components/spinner/spinner';
 import {
@@ -268,6 +269,20 @@ function areSongListsEquivalent(a: Song[], b: Song[]): boolean {
     return true;
 }
 
+function buildAlbumExclusionSigs(name?: null | string, artist?: null | string): string[] {
+    const out: string[] = [];
+    const fullSig = buildSimpleAlbumSig(name, artist);
+    if (fullSig) out.push(`sig:${fullSig}`);
+    const primaryArtist = (artist || '').split(/,|\bfeat\.?\b|\bft\.?\b|&/i)[0]?.trim();
+    if (primaryArtist) {
+        const primarySig = buildSimpleAlbumSig(name, primaryArtist);
+        if (primarySig && primarySig !== fullSig) {
+            out.push(`sig:${primarySig}`);
+        }
+    }
+    return out;
+}
+
 function buildBaselineCacheKey(args: {
     allMode: boolean;
     cacheKey: string;
@@ -285,13 +300,22 @@ function buildExcludedAlbumSet(
     const out = new Set<string>();
     for (const alb of jumpBackIn) {
         if (alb.id) out.add(alb.id);
-        const sig = buildSimpleAlbumSig(alb.name, alb.albumArtistName);
-        if (sig) out.add(`sig:${sig}`);
+        for (const sigKey of buildAlbumExclusionSigs(alb.name, alb.albumArtistName)) {
+            out.add(sigKey);
+        }
     }
     if (extra) {
         for (const entry of extra) {
             const cleanId = entry.data.browseId || entry.data.id;
             if (cleanId) out.add(cleanId);
+            if (entry.data.playlistId) out.add(entry.data.playlistId);
+            const artistText = entry.data.artists
+                ?.map((artist) => artist.name)
+                .filter(Boolean)
+                .join(', ');
+            for (const sigKey of buildAlbumExclusionSigs(entry.data.title, artistText)) {
+                out.add(sigKey);
+            }
         }
     }
     return out;
@@ -321,7 +345,7 @@ function computeLocalHomeBaseline(args: {
     state: OxHomeState;
     tasteProfile: UserTasteProfile;
 } {
-    const { allMode, jumpBackInContext, snapshotData, timeOfDay } = args;
+    const { allMode, snapshotData, timeOfDay } = args;
     const { albumHistory, favoriteAlbums, favoriteArtists, favorites, history, playlistSongs } =
         readHomeTasteSignals();
     const hiddenIds = EMPTY_EXCLUDED_IDS;
@@ -339,24 +363,18 @@ function computeLocalHomeBaseline(args: {
         timeOfDay,
     });
 
-    const snapshotAlbumFallbacks = [
-        ...jumpBackInContext.fallbackAlbums,
-        ...(snapshotData?.albumsForYou.map((entry) => mapOxAlbumToAlbum(entry.data)) || []),
-    ];
     const jumpBackIn = allMode
         ? selectJumpBackInAlbums({
               albumHistory,
-              fallbackAlbums: snapshotAlbumFallbacks,
               favoriteSongs: favorites,
               history,
               limit: 8,
               playlistSongs,
           })
         : snapshotData?.jumpBackIn?.length
-          ? snapshotData.jumpBackIn
+          ? snapshotData.jumpBackIn.filter((entry) => entry.sourceContext !== 'suggested')
           : selectJumpBackInAlbums({
                 albumHistory,
-                fallbackAlbums: snapshotAlbumFallbacks,
                 favoriteSongs: favorites,
                 history,
                 limit: 8,
@@ -372,8 +390,9 @@ function computeLocalHomeBaseline(args: {
         skippedIds: tasteProfile.skippedIds,
     });
 
+    const jumpBackInExcluded = buildExcludedAlbumSet(jumpBackIn);
     const localAlbums = selectPersonalizedAlbums({
-        excludeAlbumIds: buildExcludedAlbumSet(jumpBackIn),
+        excludeAlbumIds: jumpBackInExcluded,
         favoriteAlbums,
         favorites,
         homeAlbums: snapshotData?.albumsForYou.map((e) => e.data) || [],
@@ -405,7 +424,10 @@ function computeLocalHomeBaseline(args: {
         12,
     );
 
-    const albumsForYou = localAlbums.length > 0 ? localAlbums : snapshotData?.albumsForYou || [];
+    const albumsForYou =
+        localAlbums.length > 0
+            ? localAlbums
+            : filterOutExcludedAlbums(snapshotData?.albumsForYou || [], jumpBackInExcluded);
     const quickPicks =
         localQuickPicks.length > 0 ? localQuickPicks : snapshotData?.quickPicks || [];
     const forgottenFavorites = selectForgottenFavorites({
@@ -590,6 +612,24 @@ function extractSectionsFromHomeResponse(sections: OxHomeSection[]): {
     return { albums, artists, playlists, songs };
 }
 
+function filterOutExcludedAlbums(
+    entries: OxHomeAlbumEntry[],
+    excluded: Set<string>,
+): OxHomeAlbumEntry[] {
+    if (excluded.size === 0 || entries.length === 0) return entries;
+    return entries.filter((entry) => {
+        const cleanId = (entry.data.browseId || entry.data.id || '').trim();
+        if (cleanId && excluded.has(cleanId)) return false;
+        if (entry.data.playlistId && excluded.has(entry.data.playlistId)) return false;
+        const artistText = entry.data.artists
+            ?.map((artist) => artist.name)
+            .filter(Boolean)
+            .join(', ');
+        const sigs = buildAlbumExclusionSigs(entry.data.title, artistText);
+        return !sigs.some((sigKey) => excluded.has(sigKey));
+    });
+}
+
 function getHistoryStorageVersion(): string {
     try {
         if (typeof localStorage === 'undefined') return 'no-storage';
@@ -673,7 +713,6 @@ function resolveJumpBackInAlbumsForContext(ctx: JumpBackInFilterContext): JumpBa
     if (ctx.allMode) {
         return selectJumpBackInAlbums({
             albumHistory,
-            fallbackAlbums: ctx.fallbackAlbums,
             favoriteSongs: ctx.favorites,
             history,
             limit: 8,
@@ -707,7 +746,6 @@ function resolveJumpBackInAlbumsForContext(ctx: JumpBackInFilterContext): JumpBa
 
     const filteredJumpBackIn = selectJumpBackInAlbums({
         albumHistory: filteredAlbumHistory,
-        fallbackAlbums: ctx.fallbackAlbums,
         history: filteredHistory,
         limit: 8,
     });
@@ -715,10 +753,9 @@ function resolveJumpBackInAlbumsForContext(ctx: JumpBackInFilterContext): JumpBa
         return filteredJumpBackIn;
     }
 
-    // Keep Jump back in populated even when a chosen language has no matching history yet.
+    // Keep Jump back in strictly tied to real history/likes/playlists (never editorial discovery).
     return selectJumpBackInAlbums({
         albumHistory,
-        fallbackAlbums: ctx.fallbackAlbums,
         favoriteSongs: ctx.favorites,
         history,
         limit: 8,
@@ -827,7 +864,10 @@ function applyShelfStabilityPolicy(args: {
     const nextJumpBackIn =
         (refreshJumpBackIn || !prevData?.jumpBackIn.length) && candidateState.jumpBackIn.length > 0
             ? candidateState.jumpBackIn
-            : prevData?.jumpBackIn || candidateState.jumpBackIn;
+            : (prevData?.jumpBackIn || candidateState.jumpBackIn).filter(
+                  (entry) => entry.sourceContext !== 'suggested',
+              );
+    const nextJumpExcluded = buildExcludedAlbumSet(nextJumpBackIn);
     const nextFrequent =
         refreshFrequent || !prevData?.frequentSongs.length
             ? stabilizeShelfWithHysteresis({
@@ -837,15 +877,30 @@ function applyShelfStabilityPolicy(args: {
                   previous: prevData?.frequentSongs ?? [],
               })
             : prevData.frequentSongs;
+    const dedupedPrevAlbums = filterOutExcludedAlbums(
+        prevData?.albumsForYou ?? [],
+        nextJumpExcluded,
+    );
+    const dedupedCandidateAlbums = filterOutExcludedAlbums(
+        candidateState.albumsForYou,
+        nextJumpExcluded,
+    );
     const nextAlbums =
-        refreshAlbums || !prevData?.albumsForYou.length
+        refreshAlbums || !prevData?.albumsForYou.length || dedupedPrevAlbums.length === 0
             ? stabilizeShelfWithHysteresis({
-                  candidates: candidateState.albumsForYou,
+                  candidates: dedupedCandidateAlbums,
                   getId: (item) => item.id,
                   limit: 8,
-                  previous: prevData?.albumsForYou ?? [],
+                  previous: dedupedPrevAlbums,
               })
-            : prevData.albumsForYou;
+            : dedupedPrevAlbums.length < 8
+              ? [
+                    ...dedupedPrevAlbums,
+                    ...dedupedCandidateAlbums.filter(
+                        (cand) => !dedupedPrevAlbums.some((prev) => prev.id === cand.id),
+                    ),
+                ].slice(0, 8)
+              : dedupedPrevAlbums;
     const nextQuickPicks =
         refreshQuickPicks || !prevData?.quickPicks.length
             ? stabilizeShelfWithHysteresis({
@@ -1126,7 +1181,7 @@ const HomeArtwork = memo(
 
         if (normalizedUrl && !failed) {
             return (
-                <img
+                <SmartCoverImg
                     alt={alt}
                     className={clsx(styles.artworkImg, className)}
                     decoding="async"
@@ -2418,56 +2473,63 @@ export const OxHomeView = memo(() => {
                 });
 
             if (hasCompleteFreshSnapshot && prevData && prevMeta) {
-                const needsJumpRefresh = shouldRefreshHomeShelf({
-                    hasItems: Boolean(prevData.jumpBackIn.length),
-                    latestContainerPlayAt: visitLatestPlayAt,
-                    meta: prevMeta,
-                    now: visitNow,
-                    qualifyingPlays: visitQualifyingPlays,
-                    shelf: 'jumpBackIn',
-                    timeOfDay: timeContext.timeOfDay,
-                });
-                const hydratedContext: JumpBackInFilterContext =
-                    activeContext.fallbackAlbums.length > 0
-                        ? {
-                              ...activeContext,
-                              favorites: visitSignals.favorites,
-                              playlistSongs: visitSignals.playlistSongs,
-                          }
-                        : {
-                              ...activeContext,
-                              fallbackAlbums: prevData.albumsForYou.map((entry) =>
-                                  mapOxAlbumToAlbum(entry.data),
-                              ),
-                              favorites: visitSignals.favorites,
-                              playlistSongs: visitSignals.playlistSongs,
-                          };
+                const cachedHasSuggested = prevData.jumpBackIn.some(
+                    (entry) => entry.sourceContext === 'suggested',
+                );
+                const needsJumpRefresh =
+                    cachedHasSuggested ||
+                    shouldRefreshHomeShelf({
+                        hasItems: Boolean(prevData.jumpBackIn.length),
+                        latestContainerPlayAt: visitLatestPlayAt,
+                        meta: prevMeta,
+                        now: visitNow,
+                        qualifyingPlays: visitQualifyingPlays,
+                        shelf: 'jumpBackIn',
+                        timeOfDay: timeContext.timeOfDay,
+                    });
+                const hydratedContext: JumpBackInFilterContext = {
+                    ...activeContext,
+                    fallbackAlbums: [],
+                    favorites: visitSignals.favorites,
+                    playlistSongs: visitSignals.playlistSongs,
+                };
                 const refreshedJumpBackIn = needsJumpRefresh
                     ? resolveJumpBackInAlbumsForContext(hydratedContext)
                     : prevData.jumpBackIn;
-                const nextData = needsJumpRefresh
-                    ? {
-                          ...prevData,
-                          jumpBackIn:
-                              refreshedJumpBackIn.length > 0
-                                  ? refreshedJumpBackIn
-                                  : prevData.jumpBackIn,
-                      }
-                    : prevData;
-                const nextMeta: HomeShelfMeta = needsJumpRefresh
-                    ? { ...prevMeta, jumpBackInAt: Math.max(visitNow, visitLatestPlayAt) }
-                    : prevMeta;
-                setHomeState((prev) => (areHomeStatesEquivalent(prev, nextData) ? prev : nextData));
-                setIsLoading((prev) => (prev ? false : prev));
-                if (needsJumpRefresh) {
-                    oxHomeFeedCache.set(cacheKey, {
-                        data: nextData,
-                        jumpBackInContext: activeContext,
-                        meta: nextMeta,
-                    });
-                    scheduleWriteHomeSnapshot(cacheKey, nextData, nextMeta);
+                const nextJumpExcluded = buildExcludedAlbumSet(refreshedJumpBackIn);
+                const filteredPrevAlbums = filterOutExcludedAlbums(
+                    prevData.albumsForYou,
+                    nextJumpExcluded,
+                );
+                const hadOverlap = filteredPrevAlbums.length !== prevData.albumsForYou.length;
+                if (hadOverlap && filteredPrevAlbums.length < 6) {
+                    // Fall through to full fetch so Albums for you refills with non-duplicate picks.
+                } else {
+                    const nextData =
+                        needsJumpRefresh || hadOverlap
+                            ? {
+                                  ...prevData,
+                                  albumsForYou: filteredPrevAlbums,
+                                  jumpBackIn: refreshedJumpBackIn,
+                              }
+                            : prevData;
+                    const nextMeta: HomeShelfMeta = needsJumpRefresh
+                        ? { ...prevMeta, jumpBackInAt: Math.max(visitNow, visitLatestPlayAt) }
+                        : prevMeta;
+                    setHomeState((prev) =>
+                        areHomeStatesEquivalent(prev, nextData) ? prev : nextData,
+                    );
+                    setIsLoading((prev) => (prev ? false : prev));
+                    if (needsJumpRefresh || hadOverlap) {
+                        oxHomeFeedCache.set(cacheKey, {
+                            data: nextData,
+                            jumpBackInContext: activeContext,
+                            meta: nextMeta,
+                        });
+                        scheduleWriteHomeSnapshot(cacheKey, nextData, nextMeta);
+                    }
+                    return;
                 }
-                return;
             }
 
             if (cachedStage0) {
@@ -2613,7 +2675,6 @@ export const OxHomeView = memo(() => {
 
                     const stage1JumpBackIn = selectJumpBackInAlbums({
                         albumHistory,
-                        fallbackAlbums: stage0.state.jumpBackIn.map(toAlbumFromJumpBackIn),
                         favoriteSongs: favorites,
                         history,
                         limit: 8,
@@ -2775,13 +2836,9 @@ export const OxHomeView = memo(() => {
                     const editorialSongs = dedupeSongs(extracted.songs, hiddenIds);
                     const newReleaseAlbums = exploreRes?.newReleaseAlbums || [];
 
-                    const fallbackAlbums = [
-                        ...extracted.albums.map((alb) => mapOxAlbumToAlbum(alb)),
-                        ...newReleaseAlbums.map((alb) => mapOxAlbumToAlbum(alb)),
-                    ];
                     jumpBackInContextRef.current = {
                         allMode: true,
-                        fallbackAlbums,
+                        fallbackAlbums: [],
                         favorites,
                         languageAlbumIds: new Set(),
                         languageArtistNames: new Set(),
@@ -2791,7 +2848,6 @@ export const OxHomeView = memo(() => {
 
                     const jumpBackIn = selectJumpBackInAlbums({
                         albumHistory,
-                        fallbackAlbums,
                         favoriteSongs: favorites,
                         history,
                         limit: 8,
@@ -3081,9 +3137,7 @@ export const OxHomeView = memo(() => {
 
                 jumpBackInContextRef.current = {
                     allMode: false,
-                    fallbackAlbums: [...langArtistAlbums, ...perLanguageAlbums].map((alb) =>
-                        mapOxAlbumToAlbum(alb),
-                    ),
+                    fallbackAlbums: [],
                     favorites: matchingFavorites,
                     languageAlbumIds,
                     languageArtistNames,

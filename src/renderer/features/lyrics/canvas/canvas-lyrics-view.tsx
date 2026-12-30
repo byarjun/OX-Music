@@ -120,7 +120,11 @@ export const CanvasLyricsView = ({
     followEnabledRef.current = followEnabled;
     const wasSuspendedRef = useRef<boolean>(suspended);
     const syncSizeRef = useRef<
-        ((skipSnap?: boolean, allowWhenSuspended?: boolean) => boolean) | null
+        | ((
+              skipSnap?: boolean,
+              allowWhenSuspended?: boolean,
+          ) => null | { height: number; width: number })
+        | null
     >(null);
     const appliedLyricsInputRef = useRef<null | Parameters<LyricsCanvasRenderer['setLyrics']>[0]>(
         null,
@@ -133,37 +137,27 @@ export const CanvasLyricsView = ({
 
     const [edges, setEdges] = useState({ atBottom: true, atTop: true });
     const [containerSize, setContainerSize] = useState({ height: 0, width: 0 });
-    const isFullPageLyrics =
-        !preview && !compact && settingsKey !== 'compact' && settingsKey !== 'sidebar';
-    const isFullPageLyricsRef = useRef(isFullPageLyrics);
-    isFullPageLyricsRef.current = isFullPageLyrics;
-
-    const effectiveFontSize = useMemo(
-        () =>
-            resolveCanvasLyricsFontSize({
-                compact,
-                configuredFontSize: displaySettings.fontSize,
-                containerHeight: isFullPageLyrics ? containerSize.height : undefined,
-                containerWidth: isFullPageLyrics ? containerSize.width : undefined,
-                isLinux: Boolean(utils?.isLinux()),
-                isWindows: Boolean(utils?.isWindows()),
-                preview,
-                settingsKey,
-            }),
-        [
-            compact,
-            containerSize.height,
-            containerSize.width,
-            displaySettings.fontSize,
-            isFullPageLyrics,
-            preview,
-            settingsKey,
-        ],
+    const computeTypographyForSize = useCallback(
+        (width: number, height: number) =>
+            createLyricsTypography(
+                resolveCanvasLyricsFontSize({
+                    compact,
+                    configuredFontSize: displaySettings.fontSize,
+                    containerHeight: height > 0 ? height : undefined,
+                    containerWidth: width > 0 ? width : undefined,
+                    isLinux: Boolean(utils?.isLinux()),
+                    isWindows: Boolean(utils?.isWindows()),
+                    preview,
+                    settingsKey,
+                }),
+                compact ? 4 : 8,
+            ),
+        [compact, displaySettings.fontSize, preview, settingsKey],
     );
 
     const typography = useMemo(
-        () => createLyricsTypography(effectiveFontSize, compact ? 4 : 8),
-        [compact, effectiveFontSize],
+        () => computeTypographyForSize(containerSize.width, containerSize.height),
+        [computeTypographyForSize, containerSize.height, containerSize.width],
     );
 
     const paddingLeft = preview ? 0 : (displaySettings.paddingLeft ?? 0);
@@ -278,23 +272,24 @@ export const CanvasLyricsView = ({
 
         let currentSize = '';
         let resizeFrameId: null | number = null;
-        const updateSize = (skipSnap = false, allowWhenSuspended = false): boolean => {
-            if (suspendedRef.current && !allowWhenSuspended) return false;
+        const updateSize = (
+            skipSnap = false,
+            allowWhenSuspended = false,
+        ): null | { height: number; width: number } => {
+            if (suspendedRef.current && !allowWhenSuspended) return null;
             const { dpr, height, width } = snapStage(host, stage);
-            if (width <= 0 || height <= 0) return false;
+            if (width <= 0 || height <= 0) return null;
             const next = `${width}x${height}@${dpr}`;
             if (next !== currentSize) {
                 currentSize = next;
                 renderer.resize(width, height, dpr, skipSnap);
-                if (isFullPageLyricsRef.current) {
-                    setContainerSize((prev) =>
-                        Math.abs(width - prev.width) >= 12 || Math.abs(height - prev.height) >= 12
-                            ? { height, width }
-                            : prev,
-                    );
-                }
+                setContainerSize((prev) =>
+                    Math.abs(width - prev.width) >= 2 || Math.abs(height - prev.height) >= 2
+                        ? { height, width }
+                        : prev,
+                );
             }
-            return true;
+            return { height, width };
         };
         const scheduleSizeUpdate = () => {
             if (suspendedRef.current || resizeFrameId !== null) return;
@@ -332,24 +327,34 @@ export const CanvasLyricsView = ({
         };
     }, [clearFreeTimer, clearPinTimer]);
 
-    // Sync typography & padding changes
+    // Sync typography & padding changes using freshly measured dimensions (avoids initial 44px flash)
     useLayoutEffect(() => {
         const renderer = rendererRef.current;
         if (!renderer || suspended) return;
-        syncSizeRef.current?.(true);
+        const measured = syncSizeRef.current?.(true);
+        const resolvedTypography = measured
+            ? computeTypographyForSize(measured.width, measured.height)
+            : typography;
         const prev = appliedTypographyRef.current;
         if (
             prev &&
-            prev.typography === typography &&
+            prev.typography.size === resolvedTypography.size &&
+            prev.typography.lineHeight === resolvedTypography.lineHeight &&
+            prev.typography.paddingY === resolvedTypography.paddingY &&
+            prev.typography.paddingX === resolvedTypography.paddingX &&
             prev.paddingLeft === paddingLeft &&
             prev.paddingRight === paddingRight
         ) {
             return;
         }
-        appliedTypographyRef.current = { paddingLeft, paddingRight, typography };
-        renderer.setTypography(typography);
+        appliedTypographyRef.current = {
+            paddingLeft,
+            paddingRight,
+            typography: resolvedTypography,
+        };
+        renderer.setTypography(resolvedTypography);
         renderer.setPadding(paddingLeft, paddingRight);
-    }, [paddingLeft, paddingRight, suspended, typography]);
+    }, [computeTypographyForSize, paddingLeft, paddingRight, suspended, typography]);
 
     // Sync auto-follow toggle
     useEffect(() => {
@@ -409,18 +414,30 @@ export const CanvasLyricsView = ({
                     if (!suspendedRef.current || appliedLyricsInputRef.current === lyricsInput) {
                         return;
                     }
-                    if (!syncSizeRef.current?.(true, true)) {
+                    const measured = syncSizeRef.current?.(true, true);
+                    if (!measured) {
                         return;
                     }
+                    const nextTypography = computeTypographyForSize(
+                        measured.width,
+                        measured.height,
+                    );
                     const prevTypography = appliedTypographyRef.current;
                     if (
                         !prevTypography ||
-                        prevTypography.typography !== typography ||
+                        prevTypography.typography.size !== nextTypography.size ||
+                        prevTypography.typography.lineHeight !== nextTypography.lineHeight ||
+                        prevTypography.typography.paddingY !== nextTypography.paddingY ||
+                        prevTypography.typography.paddingX !== nextTypography.paddingX ||
                         prevTypography.paddingLeft !== paddingLeft ||
                         prevTypography.paddingRight !== paddingRight
                     ) {
-                        appliedTypographyRef.current = { paddingLeft, paddingRight, typography };
-                        renderer.setTypography(typography, true);
+                        appliedTypographyRef.current = {
+                            paddingLeft,
+                            paddingRight,
+                            typography: nextTypography,
+                        };
+                        renderer.setTypography(nextTypography, true);
                         renderer.setPadding(paddingLeft, paddingRight, true);
                     }
                     clockRef.current?.syncFromStore();
@@ -481,6 +498,7 @@ export const CanvasLyricsView = ({
     }, [
         clearFreeTimer,
         clearPinTimer,
+        computeTypographyForSize,
         lyricsInput,
         paddingLeft,
         paddingRight,

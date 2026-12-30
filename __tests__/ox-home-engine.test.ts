@@ -1375,4 +1375,49 @@ describe('OX Home Recommendation Engine', () => {
         );
         expect(readHomeSnapshot('__all__')?.meta).toEqual(meta);
     });
+
+    it('excludes multi-artist album variants from Albums for you via primary artist signature', () => {
+        const tasteProfile = buildUserTasteProfile({
+            favorites: [],
+            history: [],
+            timeOfDay: 'evening',
+        });
+        const albums = selectPersonalizedAlbums({
+            excludeAlbumIds: new Set([
+                'MPREb_other_id',
+                'sig:dawn fm (alternate world)::swedish house mafia',
+            ]),
+            homeAlbums: [
+                {
+                    artists: [
+                        { id: 'UC_SHM', name: 'Swedish House Mafia' },
+                        { id: 'UC_WKND', name: 'The Weeknd' },
+                    ],
+                    browseId: 'MPREb_dawn_alt',
+                    explicit: false,
+                    id: 'MPREb_dawn_alt',
+                    playlistId: 'OLAK5uy_dawn_alt',
+                    thumbnail: 'https://img.test/dawn.jpg',
+                    title: 'Dawn FM (Alternate World)',
+                    type: 'album',
+                    year: 2022,
+                },
+                {
+                    artists: [{ id: 'UC_JUSTICE', name: 'Justice' }],
+                    browseId: 'MPREb_hyperdrama',
+                    explicit: false,
+                    id: 'MPREb_hyperdrama',
+                    playlistId: 'OLAK5uy_hyperdrama',
+                    thumbnail: 'https://img.test/hyperdrama.jpg',
+                    title: 'Hyperdrama',
+                    type: 'album',
+                    year: 2024,
+                },
+            ],
+            limit: 8,
+            tasteProfile,
+        });
+
+        expect(albums.map((entry) => entry.data.id)).toEqual(['MPREb_hyperdrama']);
+    });
 });

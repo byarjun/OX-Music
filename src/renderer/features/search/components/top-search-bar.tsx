@@ -47,6 +47,7 @@ import {
 import { AppRoute } from '/@/renderer/router/routes';
 import { usePlayerActions } from '/@/renderer/store';
 import { Icon } from '/@/shared/components/icon/icon';
+import { SmartCoverImg } from '/@/shared/components/image/smart-cover-img';
 import { Play } from '/@/shared/types/types';
 
 const OX_API_BASE =
@@ -646,7 +647,7 @@ const SuggestedRecommendationRow = ({
             tabIndex={0}
         >
             {thumb ? (
-                <img
+                <SmartCoverImg
                     alt=""
                     className={`${styles.itemImage} ${isArtist ? styles.itemImageArtist : ''}`}
                     src={thumb}

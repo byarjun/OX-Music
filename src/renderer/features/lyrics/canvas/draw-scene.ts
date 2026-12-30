@@ -37,7 +37,8 @@ const BITMAP_PAD = 28;
 const LINE_BOX_PAD = BITMAP_PAD + 16;
 const SIDE_INSET = 24;
 const NARROW_SIDE_INSET = 14;
-const NARROW_BREAKPOINT_PX = 460;
+const INSET_MIN_WIDTH_PX = 320;
+const INSET_MAX_WIDTH_PX = 520;
 const TOP_INSET = 32;
 const POLL_MS = 50;
 
@@ -694,7 +695,16 @@ class LyricsScene {
 
     get frame(): LayoutFrame {
         const inset =
-            this.width > 0 && this.width < NARROW_BREAKPOINT_PX ? NARROW_SIDE_INSET : SIDE_INSET;
+            this.width <= 0
+                ? SIDE_INSET
+                : Math.round(
+                      NARROW_SIDE_INSET +
+                          clamp01(
+                              (this.width - INSET_MIN_WIDTH_PX) /
+                                  (INSET_MAX_WIDTH_PX - INSET_MIN_WIDTH_PX),
+                          ) *
+                              (SIDE_INSET - NARROW_SIDE_INSET),
+                  );
         const left = inset + this.paddingLeft + this.typography.paddingX;
         const right = inset + this.paddingRight + this.typography.paddingX;
         return {
@@ -772,6 +782,8 @@ class LyricsScene {
     setTypography(typography: LyricsTypography) {
         if (
             this.typography.size === typography.size &&
+            this.typography.lineHeight === typography.lineHeight &&
+            this.typography.paddingY === typography.paddingY &&
             this.typography.paddingX === typography.paddingX &&
             this.typography.family === typography.family &&
             this.typography.weight === typography.weight

@@ -56,6 +56,7 @@ import { Icon } from '/@/shared/components/icon/icon';
 import { Tooltip } from '/@/shared/components/tooltip/tooltip';
 import { ExplicitStatus, LibraryItem } from '/@/shared/types/domain-types';
 import { PlayerRepeat, PlayerShuffle, PlayerStatus } from '/@/shared/types/types';
+import { useSmartCoverUrl } from '/@/shared/utils/smart-cover-crop';
 
 export interface FullScreenPlayerImageProps {
     isActive?: boolean;
@@ -223,6 +224,7 @@ const CoverImageLayer = ({
     useContainFit,
 }: CoverImageLayerProps) => {
     const [resolvedSrc, setResolvedSrc] = useState(src);
+    const smartSrc = useSmartCoverUrl(resolvedSrc);
     const [fallbackIndex, setFallbackIndex] = useState(0);
     const [hasError, setHasError] = useState(!src);
     const [isLoaded, setIsLoaded] = useState(false);
@@ -231,10 +233,10 @@ const CoverImageLayer = ({
     useLayoutEffect(() => {
         setIsLoaded(false);
         const imgEl = imgRef.current;
-        if (resolvedSrc && imgEl?.complete && imgEl.naturalWidth > 0) {
+        if (smartSrc && imgEl?.complete && imgEl.naturalWidth > 0) {
             setIsLoaded(true);
         }
-    }, [resolvedSrc]);
+    }, [smartSrc]);
 
     if (!resolvedSrc || hasError) {
         return (
@@ -242,6 +244,10 @@ const CoverImageLayer = ({
                 <Icon color="muted" icon={placeholderIcon} size="28%" />
             </div>
         );
+    }
+
+    if (!smartSrc) {
+        return <div className={styles.coverPlaceholder} />;
     }
 
     return (
@@ -289,7 +295,7 @@ const CoverImageLayer = ({
             }}
             ref={imgRef}
             referrerPolicy="no-referrer"
-            src={resolvedSrc}
+            src={smartSrc}
             style={{
                 objectFit: useContainFit ? 'contain' : 'cover',
             }}

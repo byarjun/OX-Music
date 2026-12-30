@@ -150,7 +150,10 @@ export const useProfileStore = createWithEqualityFn<ProfileState>()(
                     }),
                 setDisplayName: (displayName) => {
                     const cleaned = displayName.trim().slice(0, 40);
-                    set({ displayName: cleaned || DEFAULT_DISPLAY_NAME });
+                    if (!cleaned || cleaned.toLowerCase() === DEFAULT_DISPLAY_NAME.toLowerCase()) {
+                        return;
+                    }
+                    set({ displayName: cleaned });
                 },
             },
             avatarPackId: DEFAULT_AVATAR_PACK_ID,

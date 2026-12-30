@@ -325,7 +325,11 @@ export const MobileFullscreenPlayer = () => {
                             />
                         </div>
                         <div className={styles.lyricsContent}>
-                            <Lyrics fadeOutNoLyricsMessage={false} showSettings={false} />
+                            <Lyrics
+                                fadeOutNoLyricsMessage={false}
+                                settingsKey="mobile"
+                                showSettings={false}
+                            />
                         </div>
                     </motion.div>
                 )}

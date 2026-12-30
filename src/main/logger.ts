@@ -82,6 +82,11 @@ export const setDiagnosticsSettingsGetter = (getter: () => DiagnosticsStoreSnaps
     getDiagnosticsStore = getter;
 };
 
+if (process.env.NODE_ENV === 'development') {
+    const baseUserData = app.getPath('userData');
+    const devUserData = baseUserData.endsWith('-dev') ? baseUserData : `${baseUserData}-dev`;
+    log.transports.file.resolvePathFn = () => path.join(devUserData, 'logs', 'main.log');
+}
 log.initialize();
 setLogLevel(process.env.DEBUG_PROD === 'true' ? 'debug' : 'info');
 log.transports.file.format = (params) => formatLogLine({ ...params, colorize: false });

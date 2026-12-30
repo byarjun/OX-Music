@@ -16,17 +16,24 @@ const PADDING_Y_RATIO = 0.625;
 
 export const LYRICS_PREVIEW_FONT_SIZE = 20;
 export const COMPACT_SIDEBAR_DEFAULT_FONT_SIZE = 27;
+export const COMPACT_SIDEBAR_MIN_FONT_SIZE = 18;
 export const LINUX_COMPACT_SIDEBAR_DEFAULT_FONT_SIZE = 27;
 export const WINDOWS_COMPACT_SIDEBAR_DEFAULT_FONT_SIZE = 27;
 export const SIDEBAR_DEFAULT_FONT_SIZE = 32;
+export const SIDEBAR_MIN_FONT_SIZE = 22;
 export const WINDOWS_SIDEBAR_DEFAULT_FONT_SIZE = 32;
+export const SIDEBAR_FONT_REF_WIDTH = 370;
+export const MOBILE_FULLSCREEN_DEFAULT_FONT_SIZE = 26;
+export const MOBILE_FULLSCREEN_MIN_FONT_SIZE = 18;
+export const MOBILE_FULLSCREEN_MAX_FONT_SIZE = 32;
+export const MOBILE_FONT_REF_WIDTH = 400;
+export const MOBILE_FONT_REF_HEIGHT = 640;
 export const FULLSCREEN_DEFAULT_FONT_SIZE = 44;
 export const WINDOWS_FULLSCREEN_DEFAULT_FONT_SIZE = 44;
 export const FULLSCREEN_FONT_REF_WIDTH = 995;
 export const FULLSCREEN_FONT_REF_HEIGHT = 1000;
 export const FULLSCREEN_MIN_FONT_SIZE = 28;
 export const FULLSCREEN_MAX_FONT_SIZE = 60;
-export const LEGACY_FACTORY_DEFAULT_FONT_SIZE = 24;
 
 export function createLyricsTypography(
     size = DEFAULT_FONT_SIZE,
@@ -65,24 +72,60 @@ export function resolveCanvasLyricsFontSize({
 }): number {
     if (preview) return LYRICS_PREVIEW_FONT_SIZE;
 
-    const hasCustomSize =
-        typeof configuredFontSize === 'number' &&
-        configuredFontSize !== LEGACY_FACTORY_DEFAULT_FONT_SIZE;
+    // 0 or undefined means Auto; any positive value (including 24px) is an explicit user override.
+    const hasCustomSize = typeof configuredFontSize === 'number' && configuredFontSize > 0;
 
     if (compact || settingsKey === 'compact') {
         if (hasCustomSize) {
             return Math.max(15, configuredFontSize);
         }
-        if (isWindows) return WINDOWS_COMPACT_SIDEBAR_DEFAULT_FONT_SIZE;
-        if (isLinux) return LINUX_COMPACT_SIDEBAR_DEFAULT_FONT_SIZE;
-        return COMPACT_SIDEBAR_DEFAULT_FONT_SIZE;
+        const base = isWindows
+            ? WINDOWS_COMPACT_SIDEBAR_DEFAULT_FONT_SIZE
+            : isLinux
+              ? LINUX_COMPACT_SIDEBAR_DEFAULT_FONT_SIZE
+              : COMPACT_SIDEBAR_DEFAULT_FONT_SIZE;
+        if (typeof containerWidth === 'number' && containerWidth > 0) {
+            const scale = Math.min(1, containerWidth / SIDEBAR_FONT_REF_WIDTH);
+            return Math.max(COMPACT_SIDEBAR_MIN_FONT_SIZE, Math.round(base * scale));
+        }
+        return base;
     }
 
     if (settingsKey === 'sidebar') {
         if (hasCustomSize) {
             return configuredFontSize;
         }
-        return isWindows ? WINDOWS_SIDEBAR_DEFAULT_FONT_SIZE : SIDEBAR_DEFAULT_FONT_SIZE;
+        const base = isWindows ? WINDOWS_SIDEBAR_DEFAULT_FONT_SIZE : SIDEBAR_DEFAULT_FONT_SIZE;
+        if (typeof containerWidth === 'number' && containerWidth > 0) {
+            const scale = Math.min(1, containerWidth / SIDEBAR_FONT_REF_WIDTH);
+            return Math.max(SIDEBAR_MIN_FONT_SIZE, Math.round(base * scale));
+        }
+        return base;
+    }
+
+    if (settingsKey === 'mobile') {
+        if (hasCustomSize) {
+            return configuredFontSize;
+        }
+        if (
+            typeof containerWidth === 'number' &&
+            typeof containerHeight === 'number' &&
+            containerWidth > 0 &&
+            containerHeight > 0
+        ) {
+            const scale = Math.sqrt(
+                (containerWidth / MOBILE_FONT_REF_WIDTH) *
+                    (containerHeight / MOBILE_FONT_REF_HEIGHT),
+            );
+            return Math.min(
+                MOBILE_FULLSCREEN_MAX_FONT_SIZE,
+                Math.max(
+                    MOBILE_FULLSCREEN_MIN_FONT_SIZE,
+                    Math.round(MOBILE_FULLSCREEN_DEFAULT_FONT_SIZE * scale),
+                ),
+            );
+        }
+        return MOBILE_FULLSCREEN_DEFAULT_FONT_SIZE;
     }
 
     if (hasCustomSize) {

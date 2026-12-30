@@ -46,7 +46,13 @@ export function resolveAnalyticsDeviceKey(): null | string {
         } else if (process.platform === 'win32') {
             const out = execFileSync(
                 'reg',
-                ['query', 'HKLM\\SOFTWARE\\Microsoft\\Cryptography', '/v', 'MachineGuid'],
+                [
+                    'query',
+                    'HKLM\\SOFTWARE\\Microsoft\\Cryptography',
+                    '/v',
+                    'MachineGuid',
+                    '/reg:64',
+                ],
                 {
                     encoding: 'utf8',
                     stdio: ['ignore', 'pipe', 'ignore'],

@@ -82,3 +82,21 @@ jobs:
                   (cd release-assets && sha256sum -- * | sort -k2 > SHA256SUMS.txt)
                   cat release-assets/SHA256SUMS.txt
                   gh release upload "$TAG" release-assets/SHA256SUMS.txt --clobber
+
+            - name: Notify open apps of new stable release
+              shell: bash
+              env:
+                  UPDATE_PUSH_SECRET: ${{ secrets.UPDATE_PUSH_SECRET }}
+                  OX_ANALYTICS_URL: ${{ secrets.OX_ANALYTICS_URL }}
+              run: |
+                  set -euo pipefail
+                  if [ -z "${OX_ANALYTICS_URL:-}" ] || [ -z "${UPDATE_PUSH_SECRET:-}" ]; then
+                    echo "::warning::OX_ANALYTICS_URL or UPDATE_PUSH_SECRET secret is not set; skipping instant update push."
+                    exit 0
+                  fi
+                  VERSION=$(node -p "require('./package.json').version")
+                  sleep 3
+                  curl -fsS -X POST "${OX_ANALYTICS_URL%/}/v1/updates/notify" \
+                    -H "Authorization: Bearer ${UPDATE_PUSH_SECRET}" \
+                    -H "Content-Type: application/json" \
+                    -d "{\"channel\":\"latest\",\"version\":\"${VERSION}\"}"

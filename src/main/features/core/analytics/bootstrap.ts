@@ -78,7 +78,7 @@ const analyticsClient = createAnalyticsClient({
     allowInsecureHttp: !app.isPackaged,
     appVersion: app.isPackaged ? app.getVersion() : packageJson.version || app.getVersion(),
     baseUrl: process.env.OX_ANALYTICS_URL || compiledAnalyticsUrl || '',
-    getDeviceKey: resolveAnalyticsDeviceKey,
+    getDeviceKey: app.isPackaged ? resolveAnalyticsDeviceKey : undefined,
     logDebug: (message, meta) => {
         log.debug(message, meta);
     },

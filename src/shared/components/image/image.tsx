@@ -22,6 +22,7 @@ import { Skeleton } from '/@/shared/components/skeleton/skeleton';
 import { useDebouncedValue } from '/@/shared/hooks/use-debounced-value';
 import { useInViewport } from '/@/shared/hooks/use-in-viewport';
 import { ImageRequest } from '/@/shared/types/domain-types';
+import { useSmartCoverUrl } from '/@/shared/utils/smart-cover-crop';
 
 const loadedImageCacheKeys = new Set<string>();
 
@@ -240,9 +241,11 @@ export function BaseImage({
         }
     }, [effectiveImageRequest?.cacheKey, nativeImage.displaySrc, nativeImage.isLoaded, src]);
 
-    const activeDisplaySrc = !hasFailed
+    const rawDisplaySrc = !hasFailed
         ? fallbackSrc || nativeImage.displaySrc || src || undefined
         : undefined;
+    const smartDisplaySrc = useSmartCoverUrl(rawDisplaySrc);
+    const activeDisplaySrc = smartDisplaySrc || undefined;
 
     useLayoutEffect(() => {
         if (hasLoadedInInstance) return;

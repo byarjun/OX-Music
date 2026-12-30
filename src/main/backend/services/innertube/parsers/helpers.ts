@@ -92,6 +92,28 @@ export const extractThumbnail = (item: any, variant: ThumbnailVariant = 'square'
             ?.thumbnails;
 
     if (Array.isArray(thumbnails) && thumbnails.length > 0) {
+        if (variant === 'square') {
+            // Prefer Google's square album artwork over ytimg.com video thumbnails
+            // (which bake black letterbox and colored pillarbox bars into the JPEG).
+            const squareCandidates = thumbnails.filter((t: any) => {
+                const u = typeof t?.url === 'string' ? t.url : '';
+                if (!u) return false;
+                if (u.includes('googleusercontent.com') || u.includes('ggpht.com')) return true;
+                return (
+                    typeof t?.width === 'number' &&
+                    typeof t?.height === 'number' &&
+                    t.width === t.height
+                );
+            });
+            if (squareCandidates.length > 0) {
+                const best = squareCandidates.reduce((acc: any, cur: any) => {
+                    const accW = typeof acc?.width === 'number' ? acc.width : 0;
+                    const curW = typeof cur?.width === 'number' ? cur.width : 0;
+                    return curW >= accW ? cur : acc;
+                });
+                return upgradeThumbnailUrl(best?.url || '', variant);
+            }
+        }
         // Pick the largest/last thumbnail
         const thumb = thumbnails[thumbnails.length - 1];
         return upgradeThumbnailUrl(thumb?.url || '', variant);

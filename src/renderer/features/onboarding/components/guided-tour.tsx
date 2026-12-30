@@ -3,7 +3,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import styles from './guided-tour.module.css';
 
-import { useAppStore } from '/@/renderer/store';
+import { useIsRadioActive } from '/@/renderer/features/radio/hooks/use-radio-player';
+import { useAppStore, usePlayerSong } from '/@/renderer/store';
 import { useOnboardingStore } from '/@/renderer/store/onboarding.store';
 
 interface RectBox {
@@ -192,8 +193,18 @@ function measureSelector(selector: string, fitWidthSelector?: string): null | Re
     if (typeof document === 'undefined') return null;
     const el = document.querySelector(selector);
     if (!(el instanceof HTMLElement)) return null;
+    if (el.getAttribute('aria-hidden') === 'true') return null;
+    if (window.getComputedStyle(el).visibility === 'hidden') return null;
     const r = el.getBoundingClientRect();
     if (r.width <= 0 || r.height <= 0) return null;
+    if (
+        r.right <= 0 ||
+        r.bottom <= 0 ||
+        r.left >= window.innerWidth ||
+        r.top >= window.innerHeight
+    ) {
+        return null;
+    }
     if (fitWidthSelector) {
         const inner = el.querySelector(fitWidthSelector);
         if (inner instanceof HTMLElement) {
@@ -209,6 +220,9 @@ function measureSelector(selector: string, fitWidthSelector?: string): null | Re
 export const GuidedTour = () => {
     const rawStep = useOnboardingStore((state) => state.tourStep);
     const { finishTour, setTourStep } = useOnboardingStore((state) => state.actions);
+    const currentSong = usePlayerSong();
+    const isRadioActive = useIsRadioActive();
+    const hasActiveMedia = Boolean(currentSong) || isRadioActive;
 
     const [viewport, setViewport] = useState(() => ({
         h: typeof window !== 'undefined' ? window.innerHeight : 720,
@@ -217,12 +231,18 @@ export const GuidedTour = () => {
 
     const availableSteps = useMemo(() => {
         if (typeof document === 'undefined') return TOUR_STEPS;
-        return TOUR_STEPS.filter(
-            (step) => step.id === 'lyrics' || measureSelector(step.selector) !== null,
-        );
-        // Re-evaluate targets on viewport size changes only
+        return TOUR_STEPS.filter((step) => {
+            if (step.id === 'player' || step.id === 'lyrics') {
+                return (
+                    hasActiveMedia &&
+                    (step.id === 'lyrics' || measureSelector(step.selector) !== null)
+                );
+            }
+            return measureSelector(step.selector) !== null;
+        });
+        // Re-evaluate targets on viewport size or media visibility changes
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [viewport.h, viewport.w]);
+    }, [hasActiveMedia, viewport.h, viewport.w]);
 
     const safeIndex = Math.min(rawStep, Math.max(0, availableSteps.length - 1));
     const activeStep = availableSteps[safeIndex];
@@ -242,7 +262,11 @@ export const GuidedTour = () => {
 
     useEffect(() => {
         let timerId: number | undefined;
-        if (activeStep?.id === 'lyrics' && !useAppStore.getState().sidebar.rightExpanded) {
+        if (
+            hasActiveMedia &&
+            activeStep?.id === 'lyrics' &&
+            !useAppStore.getState().sidebar.rightExpanded
+        ) {
             useAppStore.getState().actions.setSideBar({ rightExpanded: true });
             timerId = window.setTimeout(remeasure, 340);
         }
@@ -262,7 +286,7 @@ export const GuidedTour = () => {
             if (rafId) cancelAnimationFrame(rafId);
             if (timerId !== undefined) window.clearTimeout(timerId);
         };
-    }, [activeStep?.id, remeasure]);
+    }, [activeStep?.id, hasActiveMedia, remeasure]);
 
     const handleNext = useCallback(() => {
         if (safeIndex + 1 >= availableSteps.length) {

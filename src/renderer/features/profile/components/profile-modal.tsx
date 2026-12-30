@@ -79,8 +79,8 @@ export const ProfileContextModal = ({ context, id }: ContextModalProps<Record<st
     }, [context, id]);
 
     const commitDisplayName = useCallback(() => {
-        const trimmed = draftName.trim();
-        if (!trimmed) {
+        const trimmed = draftName.trim().slice(0, 40);
+        if (!trimmed || trimmed.toLowerCase() === 'music listener') {
             setDraftName(displayName);
             return;
         }

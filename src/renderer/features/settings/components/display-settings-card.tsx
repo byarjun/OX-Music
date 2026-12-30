@@ -212,7 +212,7 @@ export const DisplaySettingsCard = memo(() => {
             control: (
                 <Switch
                     aria-label="Player bar liquid glass"
-                    checked={settings.playerbarLiquidGlass ?? true}
+                    checked={settings.playerbarLiquidGlass ?? false}
                     onChange={(e) => {
                         setSettings({
                             general: {
@@ -255,7 +255,8 @@ export const DisplaySettingsCard = memo(() => {
                 </div>
             ),
             description: 'Adjust refraction strength, prism edges, and glass rim highlight.',
-            isHidden: !(settings.visualEffects ?? true) || !(settings.playerbarLiquidGlass ?? true),
+            isHidden:
+                !(settings.visualEffects ?? true) || !(settings.playerbarLiquidGlass ?? false),
             title: 'Liquid glass amount',
         },
     ];

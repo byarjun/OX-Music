@@ -51,7 +51,7 @@ interface BlockRun extends Run {
     tokens: LyricToken[];
 }
 
-const MIN_ROW_FIT_SCALE = 0.56;
+const MIN_ROW_FIT_SCALE = 0.675;
 const EXTREME_OVERFLOW_RATIO = 1.48;
 const UNSPACED_WRAP_RE =
     /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;

@@ -3,6 +3,12 @@ import { useTranslation } from 'react-i18next';
 
 import { languages } from '/@/i18n/i18n';
 import {
+    COMPACT_SIDEBAR_DEFAULT_FONT_SIZE,
+    FULLSCREEN_DEFAULT_FONT_SIZE,
+    MOBILE_FULLSCREEN_DEFAULT_FONT_SIZE,
+    SIDEBAR_DEFAULT_FONT_SIZE,
+} from '/@/renderer/features/lyrics/canvas/math-and-timing';
+import {
     ListConfigBooleanControl,
     ListConfigTable,
 } from '/@/renderer/features/shared/components/list-config-menu';
@@ -12,7 +18,9 @@ import {
     useSettingsStore,
     useSettingsStoreActions,
 } from '/@/renderer/store';
+import { Button } from '/@/shared/components/button/button';
 import { Fieldset } from '/@/shared/components/fieldset/fieldset';
+import { Group } from '/@/shared/components/group/group';
 import { MultiSelect } from '/@/shared/components/multi-select/multi-select';
 import { NumberInput } from '/@/shared/components/number-input/number-input';
 import { SegmentedControl } from '/@/shared/components/segmented-control/segmented-control';
@@ -56,26 +64,49 @@ export const LyricsSettingsForm = ({ settingsKey }: LyricsSettingsFormProps) => 
         });
     };
 
+    const autoDefaultFontSize =
+        settingsKey === 'compact'
+            ? COMPACT_SIDEBAR_DEFAULT_FONT_SIZE
+            : settingsKey === 'sidebar'
+              ? SIDEBAR_DEFAULT_FONT_SIZE
+              : settingsKey === 'mobile'
+                ? MOBILE_FULLSCREEN_DEFAULT_FONT_SIZE
+                : FULLSCREEN_DEFAULT_FONT_SIZE;
+    const isAutoFontSize = !displaySettings.fontSize || displaySettings.fontSize <= 0;
+
     const displayOptions = [
         {
             component: (
-                <Slider
-                    defaultValue={displaySettings.fontSize}
-                    label={(value) => `${value}px`}
-                    marks={[
-                        { label: '8', value: 8 },
-                        { label: '24', value: 24 },
-                        { label: '48', value: 48 },
-                        { label: '72', value: 72 },
-                    ]}
-                    max={72}
-                    min={8}
-                    onChangeEnd={(value) => {
-                        updateDisplaySetting({ fontSize: value });
-                    }}
-                    step={1}
-                    w="75%"
-                />
+                <Group gap="xs" wrap="nowrap">
+                    <Slider
+                        defaultValue={
+                            isAutoFontSize ? autoDefaultFontSize : displaySettings.fontSize
+                        }
+                        key={`font-size-${displaySettings.fontSize}`}
+                        label={(value) => `${value}px`}
+                        marks={[
+                            { label: '12', value: 12 },
+                            { label: '24', value: 24 },
+                            { label: '48', value: 48 },
+                            { label: '72', value: 72 },
+                        ]}
+                        max={72}
+                        min={12}
+                        onChangeEnd={(value) => {
+                            updateDisplaySetting({ fontSize: value });
+                        }}
+                        step={1}
+                        w="75%"
+                    />
+                    <Button
+                        disabled={isAutoFontSize}
+                        onClick={() => updateDisplaySetting({ fontSize: 0 })}
+                        size="xs"
+                        variant={isAutoFontSize ? 'filled' : 'default'}
+                    >
+                        Auto
+                    </Button>
+                </Group>
             ),
             description: t('page.fullscreenPlayer.config.lyricSizeSynchronized', {
                 context: 'description',

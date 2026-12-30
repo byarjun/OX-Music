@@ -640,7 +640,6 @@
     }
 }
 
-.monitor-button,
 .equalizer-button,
 .settings-dock-button {
     display: flex;
@@ -688,7 +687,7 @@
 
 .equalizer-button-active {
     color: var(--theme-colors-primary, #ff2957);
-    background: color-mix(in srgb, var(--theme-colors-primary, #ff2957) 14%, transparent);
+    background: transparent;
 }
 
 .equalizer-button:hover {
@@ -697,12 +696,11 @@
 
 .equalizer-button-active:hover {
     color: var(--theme-colors-primary, #ff2957);
-    background: color-mix(in srgb, var(--theme-colors-primary, #ff2957) 20%, transparent);
-}
+    background: color-mix(in srgb, var(--theme-colors-foreground) 9%, transparent);
 
-.monitor-button:hover {
-    background: color-mix(in srgb, var(--theme-colors-primary, #ff2957) 14%, transparent);
-    box-shadow: 0 0 16px color-mix(in srgb, var(--theme-colors-primary, #ff2957) 26%, transparent);
+    @mixin light {
+        background: rgb(0 0 0 / 7%);
+    }
 }
 
 .settings-dock-button:hover {

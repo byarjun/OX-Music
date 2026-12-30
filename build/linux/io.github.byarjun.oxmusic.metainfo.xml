@@ -34,11 +34,6 @@
     <category>Music</category>
   </categories>
   <releases>
-    <release date="2026-12-29" type="stable" version="1.0.5"></release>
-    <release date="2026-12-28" type="stable" version="1.0.4"></release>
-    <release date="2026-12-28" type="stable" version="1.0.3"></release>
-    <release date="2026-12-28" type="stable" version="1.0.2"></release>
-    <release date="2026-12-28" type="stable" version="1.0.1"></release>
-    <release date="2026-12-28" type="stable" version="1.0.0"></release>
+    <release date="2026-12-30" type="stable" version="1.0.0"></release>
   </releases>
 </component>

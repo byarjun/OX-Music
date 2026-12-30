@@ -45,7 +45,13 @@ export const ProfilePopover = () => {
     };
 
     const handleSaveEdit = () => {
-        setDisplayName(draftName);
+        const cleaned = draftName.trim().slice(0, 40);
+        if (!cleaned || cleaned.toLowerCase() === 'music listener') {
+            setDraftName(displayName);
+            setIsEditing(false);
+            return;
+        }
+        setDisplayName(cleaned);
         setIsEditing(false);
     };
 
