@@ -90,7 +90,6 @@ export const Lyrics = ({
 
     const {
         delayMs,
-        enableAutoTranslation,
         enableRomaji,
         preferLocalLyrics,
         translationApiKey,
@@ -642,17 +641,24 @@ export const Lyrics = ({
 
     const fetchTranslation = useCallback(async () => {
         if (!lyrics || isLyricsDisabled) return;
-        const originalLyrics = Array.isArray(lyrics.lyrics)
-            ? lyrics.lyrics.map((line) => getLyricLineText(line)).join('\n')
-            : lyrics.lyrics;
-        const TranslatedText: null | string = await translateLyrics(
-            originalLyrics,
-            translationApiKey,
-            translationApiProvider,
-            translationTargetLanguage,
-        );
-        setTranslatedLyrics(TranslatedText);
-        setShowTranslation(true);
+        try {
+            const originalLyrics = Array.isArray(lyrics.lyrics)
+                ? lyrics.lyrics.map((line) => getLyricLineText(line)).join('\n')
+                : lyrics.lyrics;
+            const TranslatedText: null | string = await translateLyrics(
+                originalLyrics,
+                translationApiKey,
+                translationApiProvider,
+                translationTargetLanguage,
+            );
+            if (!TranslatedText) {
+                return;
+            }
+            setTranslatedLyrics(TranslatedText);
+            setShowTranslation(true);
+        } catch {
+            setShowTranslation(false);
+        }
     }, [
         isLyricsDisabled,
         lyrics,
@@ -713,12 +719,6 @@ export const Lyrics = ({
             }
         }
     }, [currentSong, isLoading, isLyricsDisabled, isRefetching, suspended]);
-
-    useEffect(() => {
-        if (displayLyrics && !translatedLyrics && enableAutoTranslation) {
-            fetchTranslation();
-        }
-    }, [displayLyrics, translatedLyrics, enableAutoTranslation, fetchTranslation]);
 
     const languages = useMemo(() => {
         const local = data?.local;

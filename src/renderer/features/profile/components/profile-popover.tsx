@@ -10,7 +10,6 @@ import { ProfileAvatar } from '/@/renderer/features/profile/components/profile-a
 import { openProfileModal } from '/@/renderer/features/profile/utils/open-profile-modal';
 import { UpdateAvailableButton } from '/@/renderer/features/settings/components/update-available-button';
 import { openSettingsModal } from '/@/renderer/features/settings/utils/open-settings-modal';
-import { openSystemMonitorModal } from '/@/renderer/features/system-monitor/components/system-monitor-modal';
 import { openReleaseNotesModal } from '/@/renderer/release-notes-modal';
 import { useCommandPalette, useLatestVersion } from '/@/renderer/store';
 import { PROFILE_AVATAR_PRESETS, useProfileStore } from '/@/renderer/store/profile.store';
@@ -157,15 +156,6 @@ export const ProfilePopover = () => {
             >
                 {t('page.appMenu.commandPalette', 'Command palette')}
             </DropdownMenu.Item>
-
-            {isElectron() && (
-                <DropdownMenu.Item
-                    leftSection={<Icon icon="activity" size="sm" />}
-                    onClick={openSystemMonitorModal}
-                >
-                    {t('page.sidebar.monitor', 'System Monitor')}
-                </DropdownMenu.Item>
-            )}
 
             <DropdownMenu.Item
                 leftSection={<Icon icon="feedback" size="sm" />}

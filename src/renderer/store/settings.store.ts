@@ -570,7 +570,7 @@ export const GeneralSettingsSchema = z.object({
     primaryShade: z.number().min(0).max(9),
     qobuz: z.boolean(),
     resume: z.boolean(),
-    rightPanelCurveStyle: z.enum(['joined', 'split']).default('split'),
+    rightPanelCurveStyle: z.enum(['joined', 'split']).default('joined'),
     shareExpiration: ShareExpirationSchema,
     showFavorites: z.boolean(),
     showLyricsInSidebar: z.boolean(),
@@ -1432,7 +1432,7 @@ const initialState: SettingsState = {
         primaryShade: 6,
         qobuz: true,
         resume: true,
-        rightPanelCurveStyle: 'split',
+        rightPanelCurveStyle: 'joined',
         shareExpiration: {
             amount: 1,
             unit: ShareExpirationUnit.YEAR,
@@ -3393,7 +3393,7 @@ export const useArtistReleaseTypeItems = () =>
     useSettingsStore((state) => state.general.artistReleaseTypeItems, shallow);
 
 export const useRightPanelCurveStyle = () =>
-    useSettingsStore((state) => state.general.rightPanelCurveStyle ?? 'split');
+    useSettingsStore((state) => state.general.rightPanelCurveStyle ?? 'joined');
 
 export const useZoomFactor = () => useSettingsStore((state) => state.general.zoomFactor, shallow);
 

@@ -291,7 +291,7 @@ export function createUpdaterController(options: UpdaterControllerOptions) {
         }
 
         const storedChannel = store.get('release_channel');
-        if (!storedChannel) {
+        if (!storedChannel || storedChannel === 'beta') {
             const defaultChannel: UpdaterChannel = currentVersion.includes('-alpha')
                 ? 'alpha'
                 : 'latest';
@@ -310,6 +310,9 @@ export function createUpdaterController(options: UpdaterControllerOptions) {
         }
 
         activeUpdater = configureAutoUpdaterForChannel(resolved.channel, !isMacOS());
+        if (resolved.channel === 'latest') {
+            activeUpdater.setFeedURL(GITHUB_UPDATER_CONFIG);
+        }
         attachListeners(activeUpdater);
         return activeUpdater;
     };
@@ -526,6 +529,13 @@ export function createUpdaterController(options: UpdaterControllerOptions) {
                             state,
                         };
                     }
+                    if (
+                        state.status === 'downloading' ||
+                        state.status === 'downloaded' ||
+                        updater.autoDownload
+                    ) {
+                        return { started: true, state };
+                    }
                 }
 
                 setState({
@@ -621,6 +631,12 @@ export function createUpdaterController(options: UpdaterControllerOptions) {
                 });
                 return true;
             }
+            log.error('Downloaded .deb package path could not be resolved');
+            setState({
+                error: 'Could not locate the downloaded Debian package to install.',
+                status: 'error',
+            });
+            return false;
         }
 
         log.info('Installing downloaded update and restarting', {
@@ -681,7 +697,9 @@ export function createUpdaterController(options: UpdaterControllerOptions) {
                 } else {
                     log.info('Updater download starting', { version: result.updateInfo.version });
                     winner.autoDownload = true;
-                    void winner.checkForUpdatesAndNotify();
+                    void winner
+                        .checkForUpdatesAndNotify()
+                        .catch((err) => log.error('Check for updates failed', err));
                 }
             });
             return;

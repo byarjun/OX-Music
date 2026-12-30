@@ -1,5 +1,7 @@
 import type { ImgHTMLAttributes } from 'react';
 
+import { useEffect, useState } from 'react';
+
 import { useSmartCoverUrl } from '/@/shared/utils/smart-cover-crop';
 
 interface SmartCoverImgProps extends Omit<ImgHTMLAttributes<HTMLImageElement>, 'src'> {
@@ -10,12 +12,36 @@ interface SmartCoverImgProps extends Omit<ImgHTMLAttributes<HTMLImageElement>, '
  * Drop-in `<img>` replacement that automatically removes baked-in YouTube
  * black letterbox bars and solid colored pillarbox sidebars before display.
  */
-export function SmartCoverImg({ alt = '', className, src, style, ...props }: SmartCoverImgProps) {
+export function SmartCoverImg({
+    alt = '',
+    className,
+    onError,
+    src,
+    style,
+    ...props
+}: SmartCoverImgProps) {
     const resolvedSrc = useSmartCoverUrl(src);
+    const [failedSrc, setFailedSrc] = useState<string>('');
 
-    if (!resolvedSrc) {
+    useEffect(() => {
+        setFailedSrc('');
+    }, [resolvedSrc]);
+
+    if (!resolvedSrc || failedSrc === resolvedSrc) {
         return <span aria-hidden="true" className={className} style={style} />;
     }
 
-    return <img alt={alt} className={className} src={resolvedSrc} style={style} {...props} />;
+    return (
+        <img
+            alt={alt}
+            className={className}
+            onError={(event) => {
+                setFailedSrc(resolvedSrc);
+                onError?.(event);
+            }}
+            src={resolvedSrc}
+            style={style}
+            {...props}
+        />
+    );
 }

@@ -33,6 +33,7 @@ import {
     FREQUENT_REFRESH_PLAY_DELTA,
     getLocalDayKey,
     getTimeContext,
+    HOME_LANGUAGE_OPTIONS,
     HOME_SHELF_TTL_MS,
     isAllLanguagesSelection,
     isExcludedHomeArtist,
@@ -42,6 +43,7 @@ import {
     rankQuickPicksPersonalized,
     readHomeSnapshot,
     resolveExploreTargetsForLanguages,
+    resolvePopularQueriesForLanguages,
     scoreJumpBackInAlbum,
     scoreTasteEntry,
     selectForgottenFavorites,
@@ -1419,5 +1421,21 @@ describe('OX Home Recommendation Engine', () => {
         });
 
         expect(albums.map((entry) => entry.data.id)).toEqual(['MPREb_hyperdrama']);
+    });
+
+    it('defines unique popular song queries for every language option and resolves them cleanly', () => {
+        expect(HOME_LANGUAGE_OPTIONS.length).toBeGreaterThanOrEqual(16);
+        const queries = HOME_LANGUAGE_OPTIONS.map((opt) => opt.popularQuery.trim());
+        expect(queries.every((q) => q.length > 0)).toBe(true);
+        expect(new Set(queries).size).toBe(HOME_LANGUAGE_OPTIONS.length);
+
+        expect(resolvePopularQueriesForLanguages(['all'])).toEqual([]);
+        expect(resolvePopularQueriesForLanguages([])).toEqual([]);
+        expect(
+            resolvePopularQueriesForLanguages(['tamil', 'unknown', 'tamil', 'malayalam']),
+        ).toEqual([
+            { languageId: 'tamil', query: 'top Tamil hit songs' },
+            { languageId: 'malayalam', query: 'top Malayalam hit songs' },
+        ]);
     });
 });

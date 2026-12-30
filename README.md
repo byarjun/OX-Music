@@ -231,11 +231,11 @@ Contributions, bug reports, and feature ideas are welcome.
 
 ---
 
-## License &amp; Attribution
+## License
 
-Licensed under the **[GNU General Public License v3.0](LICENSE)** (`GPL-3.0-only`).
+Licensed under the [GNU General Public License v3.0](LICENSE) (`GPL-3.0-only`).
 
-OX Music is a modified fork originally derived from [Feishin](https://github.com/jeffvli/feishin) by jeffvli (originally based on [Sonixd](https://github.com/jeffvli/sonixd)), modified and expanded in 2026 by OX Music contributors. It also incorporates ideas inspired by Echo Music and lyrics integration from upstream open-source projects including [LRCGET](https://github.com/tranxuanthang/lrcget). All third-party dependencies, APIs, and protocols remain the property of their respective authors.
+<sub>Copyright © 2026 OX Music contributors. Portions of the underlying foundation are derived from Feishin and Sonixd (jeffvli), modified in 2026. Third-party dependencies and lyrics integrations (including LRCGET) remain under their respective licenses.</sub>
 
 ---
 

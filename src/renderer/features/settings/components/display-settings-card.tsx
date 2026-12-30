@@ -114,7 +114,7 @@ export const DisplaySettingsCard = memo(() => {
                             { label: 'Joined', value: 'joined' },
                         ] as const
                     ).map((item) => {
-                        const isActive = (settings.rightPanelCurveStyle ?? 'split') === item.value;
+                        const isActive = (settings.rightPanelCurveStyle ?? 'joined') === item.value;
                         return (
                             <button
                                 aria-pressed={isActive}

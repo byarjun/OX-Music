@@ -117,6 +117,7 @@ export const CreatePlaylistForm = ({ onCancel, songs }: CreatePlaylistFormProps)
                 },
             });
 
+            let hadPartialError = false;
             if (pendingFile && data?.id) {
                 try {
                     const buffer = await pendingFile.arrayBuffer();
@@ -126,6 +127,7 @@ export const CreatePlaylistForm = ({ onCancel, songs }: CreatePlaylistFormProps)
                         query: { id: data.id },
                     });
                 } catch (uploadErr: any) {
+                    hadPartialError = true;
                     toast.error({
                         message: uploadErr?.message,
                         title: t('error.genericError'),
@@ -134,17 +136,27 @@ export const CreatePlaylistForm = ({ onCancel, songs }: CreatePlaylistFormProps)
             }
 
             if (songs && songs.length > 0 && data?.id) {
-                cacheOxSongs(songs);
-                await addToPlaylistMutation.mutateAsync({
-                    apiClientProps: { serverId: server.id },
-                    body: { songId: songs.map((song) => song.id) },
-                    query: { id: data.id },
-                });
+                try {
+                    cacheOxSongs(songs);
+                    await addToPlaylistMutation.mutateAsync({
+                        apiClientProps: { serverId: server.id },
+                        body: { songId: songs.map((song) => song.id) },
+                        query: { id: data.id },
+                    });
+                } catch (addErr: any) {
+                    hadPartialError = true;
+                    toast.error({
+                        message: addErr?.message,
+                        title: t('error.genericError'),
+                    });
+                }
             }
 
-            toast.success({
-                message: t('form.createPlaylist.success'),
-            });
+            if (!hadPartialError) {
+                toast.success({
+                    message: t('form.createPlaylist.success'),
+                });
+            }
 
             onCancel();
         } catch (err: any) {

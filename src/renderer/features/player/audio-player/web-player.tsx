@@ -9,6 +9,7 @@ import { playerHandoff } from './engine/player-handoff';
 import { prefetchNextTrackAssets } from '/@/renderer/api/catalog/catalog-controller';
 import { eventEmitter } from '/@/renderer/events/event-emitter';
 import {
+    type PermanentStreamFailure,
     WebPlayerEngine,
     WebPlayerEngineHandle,
 } from '/@/renderer/features/player/audio-player/engine/web-player-engine';
@@ -84,6 +85,7 @@ export function WebPlayer() {
     });
     const [isTransitioning, setIsTransitioning] = useState<boolean | string>(false);
     const fadeIntervalRef = useRef<NodeJS.Timeout | null>(null);
+    const mediaElementSourceAttachedRef = useRef<WeakSet<HTMLMediaElement>>(new WeakSet());
 
     const [player1Source, setPlayer1Source] = useState<MediaElementAudioSourceNode | null>(null);
     const [player2Source, setPlayer2Source] = useState<MediaElementAudioSourceNode | null>(null);
@@ -925,20 +927,27 @@ export function WebPlayer() {
             if (internal?.duration && Number.isFinite(internal.duration) && internal.duration > 0) {
                 handleDurationPlayer1(internal.duration);
             }
-            if (!webAudio || player1Source) return;
-            if (player1Url) {
-                // This should fire once, only if the source is real (meaning we
-                // saw the dummy source) and the context is not ready
-                if (webAudio.context.state !== 'running') {
+            if (
+                !webAudio ||
+                player1Source ||
+                mediaElementSourceAttachedRef.current.has(internal!)
+            ) {
+                return;
+            }
+            if (!internal) return;
+            mediaElementSourceAttachedRef.current.add(internal);
+            try {
+                if (player1Url && webAudio.context.state !== 'running') {
                     await webAudio.context.resume();
                 }
-            }
 
-            if (internal) {
                 const { context, gains } = webAudio;
                 const source = context.createMediaElementSource(internal);
                 source.connect(gains[0]);
                 setPlayer1Source(source);
+            } catch (err) {
+                mediaElementSourceAttachedRef.current.delete(internal);
+                throw err;
             }
         },
         [
@@ -965,18 +974,27 @@ export function WebPlayer() {
             if (internal?.duration && Number.isFinite(internal.duration) && internal.duration > 0) {
                 handleDurationPlayer2(internal.duration);
             }
-            if (!webAudio || player2Source) return;
-            if (player2Url) {
-                if (webAudio.context.state !== 'running') {
+            if (
+                !webAudio ||
+                player2Source ||
+                !internal ||
+                mediaElementSourceAttachedRef.current.has(internal)
+            ) {
+                return;
+            }
+            mediaElementSourceAttachedRef.current.add(internal);
+            try {
+                if (player2Url && webAudio.context.state !== 'running') {
                     await webAudio.context.resume();
                 }
-            }
 
-            if (internal) {
                 const { context, gains } = webAudio;
                 const source = context.createMediaElementSource(internal);
                 source.connect(gains[1]);
                 setPlayer2Source(source);
+            } catch (err) {
+                mediaElementSourceAttachedRef.current.delete(internal);
+                throw err;
             }
         },
         [
@@ -990,12 +1008,42 @@ export function WebPlayer() {
         ],
     );
 
-    const handleOnErrorPause = useCallback(() => {
-        mediaPause();
-        toast.error({
-            message: t('error.playbackPausedDueToError'),
-        });
-    }, [mediaPause, t]);
+    const handleOnErrorPause = useCallback(
+        (failure?: PermanentStreamFailure) => {
+            mediaPause();
+            const reason = failure?.reason?.trim();
+            const isBotGate =
+                (failure?.playabilityStatus === 'LOGIN_REQUIRED' ||
+                    failure?.playabilityStatus === 'UNPLAYABLE') &&
+                Boolean(reason && /\bbot\b/i.test(reason));
+            toast.error({
+                message: isBotGate
+                    ? 'YouTube temporarily blocked this track (bot check). Please try again in a moment.'
+                    : reason || t('error.playbackPausedDueToError'),
+            });
+        },
+        [mediaPause, t],
+    );
+
+    const handleShouldSkipPermanentFailure = useCallback((failure: PermanentStreamFailure) => {
+        const isBotGate =
+            (failure.playabilityStatus === 'LOGIN_REQUIRED' ||
+                failure.playabilityStatus === 'UNPLAYABLE') &&
+            Boolean(failure.reason && /\bbot\b/i.test(failure.reason));
+        if (isBotGate) {
+            return false;
+        }
+        const snap = usePlayerStoreBase.getState();
+        const isClickedSingleSong = snap.playbackContext.type === 'song' && snap.player.index === 0;
+        if (
+            isClickedSingleSong &&
+            (failure.playabilityStatus === 'LOGIN_REQUIRED' ||
+                failure.playabilityStatus === 'UNPLAYABLE')
+        ) {
+            return false;
+        }
+        return true;
+    }, []);
 
     const loopPlayer1 = repeat === PlayerRepeat.ONE && num === 1;
     const loopPlayer2 = repeat === PlayerRepeat.ONE && num === 2;
@@ -1020,6 +1068,7 @@ export function WebPlayer() {
             playerStatus={localPlayerStatus}
             preloadInactive={shouldPreloadInactive}
             preservesPitch={preservePitch}
+            shouldSkipPermanentFailure={handleShouldSkipPermanentFailure}
             speed={speed}
             src1={player1Url}
             src2={player2Url}

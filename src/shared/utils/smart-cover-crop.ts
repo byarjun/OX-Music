@@ -325,6 +325,16 @@ export function useSmartCoverUrl(url: null | string | undefined): string {
         };
     }, [raw]);
 
+    useEffect(() => {
+        if (!resolved || !resolved.startsWith('blob:')) {
+            return undefined;
+        }
+        retainBlobUrl(resolved);
+        return () => {
+            releaseBlobUrl(resolved);
+        };
+    }, [resolved]);
+
     return resolved;
 }
 
@@ -393,6 +403,26 @@ function isFlatSolidColumn(
     return matchCount / span >= 0.96;
 }
 
+const activeBlobRefCounts = new Map<string, number>();
+const pendingBlobRevocations = new Set<string>();
+
+function releaseBlobUrl(blobUrl: string): void {
+    const current = activeBlobRefCounts.get(blobUrl) ?? 0;
+    if (current <= 1) {
+        activeBlobRefCounts.delete(blobUrl);
+        if (pendingBlobRevocations.has(blobUrl) && typeof URL !== 'undefined') {
+            pendingBlobRevocations.delete(blobUrl);
+            URL.revokeObjectURL(blobUrl);
+        }
+    } else {
+        activeBlobRefCounts.set(blobUrl, current - 1);
+    }
+}
+
+function retainBlobUrl(blobUrl: string): void {
+    activeBlobRefCounts.set(blobUrl, (activeBlobRefCounts.get(blobUrl) ?? 0) + 1);
+}
+
 function setCached(key: string, value: string): void {
     if (resolvedCache.has(key)) {
         resolvedCache.delete(key);
@@ -405,7 +435,11 @@ function setCached(key: string, value: string): void {
             const oldestVal = resolvedCache.get(oldestKey);
             resolvedCache.delete(oldestKey);
             if (oldestVal && oldestVal.startsWith('blob:') && typeof URL !== 'undefined') {
-                URL.revokeObjectURL(oldestVal);
+                if ((activeBlobRefCounts.get(oldestVal) ?? 0) > 0) {
+                    pendingBlobRevocations.add(oldestVal);
+                } else {
+                    URL.revokeObjectURL(oldestVal);
+                }
             }
         }
     }

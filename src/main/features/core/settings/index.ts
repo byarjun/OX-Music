@@ -81,11 +81,13 @@ const readCustomCss = async (): Promise<{ content: string; exists: boolean }> =>
 const notifyCustomCssUpdate = async () => {
     const { content, exists } = await readCustomCss();
     BrowserWindow.getAllWindows().forEach((window) => {
-        window.webContents.send('custom-css-updated', {
-            content,
-            exists,
-            path: customCssPath,
-        });
+        if (!window.isDestroyed() && !window.webContents.isDestroyed()) {
+            window.webContents.send('custom-css-updated', {
+                content,
+                exists,
+                path: customCssPath,
+            });
+        }
     });
 };
 
@@ -364,8 +366,16 @@ ipcMain.handle('password-get', (_event, server: string): null | string => {
         const encrypted = servers[server];
         if (!encrypted) return null;
 
-        const decrypted = safeStorage.decryptString(Buffer.from(encrypted, 'hex'));
-        return decrypted;
+        try {
+            const decrypted = safeStorage.decryptString(Buffer.from(encrypted, 'hex'));
+            return decrypted;
+        } catch (err) {
+            log.warn('Failed to decrypt stored password', {
+                error: err instanceof Error ? err.message : String(err),
+                serverId: server,
+            });
+            return null;
+        }
     }
 
     log.warn('Password encryption unavailable', { serverId: server });

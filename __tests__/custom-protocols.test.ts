@@ -44,7 +44,7 @@ describe('Phase 5: OX custom protocols', () => {
         const onInvalidFont = vi.fn();
         const woff2Bytes = new Uint8Array([0x77, 0x4f, 0x46, 0x32, 0x00, 0x01, 0x02]);
         const fetchFile = vi.fn(async (url: string) => {
-            expect(url).toBe('file:/fonts/configured.woff2');
+            expect(url).toBe('file:///fonts/configured.woff2');
             return new Response(woff2Bytes, {
                 headers: { 'content-type': 'application/octet-stream' },
                 status: 200,

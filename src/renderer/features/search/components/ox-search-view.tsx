@@ -63,6 +63,7 @@ import { isLocalSongId } from '/@/renderer/store/network.store';
 import { ExplicitIndicator } from '/@/shared/components/explicit-indicator/explicit-indicator';
 import { Icon } from '/@/shared/components/icon/icon';
 import { SmartCoverImg } from '/@/shared/components/image/smart-cover-img';
+import { Spinner } from '/@/shared/components/spinner/spinner';
 import { ExplicitStatus, LibraryItem } from '/@/shared/types/domain-types';
 import { Play, PlayerStatus } from '/@/shared/types/types';
 
@@ -76,6 +77,12 @@ interface ArtistRef {
     name: string;
 }
 
+interface SearchExtraPagesEntry {
+    continuation?: null | string;
+    items: any[];
+    key: string;
+}
+
 interface SearchFilteredResponse {
     continuation: null | string;
     items: any[];
@@ -84,6 +91,28 @@ interface SearchFilteredResponse {
 interface SearchSummaryResponse {
     summaries: SearchSummaryShelf[];
     topResult: any;
+}
+
+const MAX_SEARCH_SCROLL_ENTRIES = 50;
+const MAX_SEARCH_EXTRA_PAGES_ENTRIES = 20;
+const searchScrollCache = new Map<string, number>();
+const searchExtraPagesCache = new Map<string, SearchExtraPagesEntry>();
+
+function findSearchScrollViewport(container: HTMLElement | null): HTMLElement | null {
+    if (!container) return null;
+    const osViewport = container.closest('[data-overlayscrollbars-viewport]');
+    if (osViewport instanceof HTMLElement) {
+        return osViewport;
+    }
+    let parent: HTMLElement | null = container.parentElement;
+    while (parent) {
+        const cs = getComputedStyle(parent);
+        if (cs.overflowY === 'auto' || cs.overflowY === 'scroll') {
+            return parent;
+        }
+        parent = parent.parentElement;
+    }
+    return null;
 }
 
 function getShelfCategoryFilter(lowerTitle: string): FilterKey | null {
@@ -128,6 +157,19 @@ function scrollSearchContainerToTop(container: HTMLElement | null) {
     }
 }
 
+function setBoundedCache<T>(map: Map<string, T>, key: string, value: T, maxSize: number) {
+    if (map.has(key)) {
+        map.delete(key);
+    }
+    map.set(key, value);
+    if (map.size > maxSize) {
+        const oldest = map.keys().next().value;
+        if (oldest !== undefined) {
+            map.delete(oldest);
+        }
+    }
+}
+
 const CutoutPlayIcon = () => {
     const maskId = `ox-search-cutout-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
     return (
@@ -158,11 +200,26 @@ export const OxSearchView = () => {
     const isOnline = useIsOnline();
     const isPlaybackPaused = playerStatus !== PlayerStatus.PLAYING;
     const containerRef = useRef<HTMLDivElement>(null);
+    const pendingRestoreKeyRef = useRef<null | string>(null);
 
     const query = searchParams.get('query') || '';
     const trimmedQuery = query.trim();
     const rawFilterParam = searchParams.get('filter');
     const activeFilter = normalizeSearchFilter(rawFilterParam);
+    const filterCacheKey = `${trimmedQuery}::${activeFilter}`;
+
+    const saveCurrentScroll = useCallback(() => {
+        if (!trimmedQuery) return;
+        const viewport = findSearchScrollViewport(containerRef.current);
+        if (!viewport) return;
+        if (pendingRestoreKeyRef.current === filterCacheKey) return;
+        setBoundedCache(
+            searchScrollCache,
+            filterCacheKey,
+            Math.max(0, viewport.scrollTop),
+            MAX_SEARCH_SCROLL_ENTRIES,
+        );
+    }, [filterCacheKey, trimmedQuery]);
 
     // Strip removed filters (such as legacy ?filter=videos) from the URL cleanly.
     useEffect(() => {
@@ -173,14 +230,45 @@ export const OxSearchView = () => {
         }
     }, [activeFilter, rawFilterParam, searchParams, setSearchParams]);
 
-    // Scroll search view cleanly to top when switching filter tabs or starting a new query.
+    // Continuously record scroll position for the active query + filter so Back restores it accurately.
     useEffect(() => {
-        if (navigationType === 'POP') return;
-        const rafId = requestAnimationFrame(() => {
-            scrollSearchContainerToTop(containerRef.current);
-        });
-        return () => cancelAnimationFrame(rafId);
-    }, [activeFilter, navigationType, trimmedQuery]);
+        if (!trimmedQuery) return undefined;
+        let disposed = false;
+        let rafId = 0;
+        let attachAttempts = 0;
+        let attachedViewport: HTMLElement | null = null;
+
+        const onScroll = () => {
+            if (!attachedViewport || pendingRestoreKeyRef.current === filterCacheKey) return;
+            setBoundedCache(
+                searchScrollCache,
+                filterCacheKey,
+                Math.max(0, attachedViewport.scrollTop),
+                MAX_SEARCH_SCROLL_ENTRIES,
+            );
+        };
+
+        const attach = () => {
+            if (disposed) return;
+            const viewport = findSearchScrollViewport(containerRef.current);
+            if (!viewport) {
+                if (attachAttempts < 60) {
+                    attachAttempts += 1;
+                    rafId = requestAnimationFrame(attach);
+                }
+                return;
+            }
+            attachedViewport = viewport;
+            viewport.addEventListener('scroll', onScroll, { passive: true });
+        };
+
+        attach();
+        return () => {
+            disposed = true;
+            if (rafId) cancelAnimationFrame(rafId);
+            attachedViewport?.removeEventListener('scroll', onScroll);
+        };
+    }, [filterCacheKey, trimmedQuery]);
 
     // Synced favorites set backed by ox_user_favorites (legacy fallback) + live controller event.
     const [favIds, setFavIds] = useState<Set<string>>(
@@ -251,6 +339,7 @@ export const OxSearchView = () => {
             ) {
                 return;
             }
+            saveCurrentScroll();
             prefetchOxArtistPage(targetId, artist.name);
             navigate(
                 generatePath(AppRoute.LIBRARY_ALBUM_ARTISTS_DETAIL, {
@@ -268,7 +357,7 @@ export const OxSearchView = () => {
                 },
             );
         },
-        [navigate],
+        [navigate, saveCurrentScroll],
     );
 
     const openAlbum = useCallback(
@@ -276,6 +365,7 @@ export const OxSearchView = () => {
             const albumId = albumItem?.id || albumItem?.browseId;
             if (!albumId) {
                 if (albumItem?.title || albumItem?.name) {
+                    saveCurrentScroll();
                     navigate(
                         `/search?query=${encodeURIComponent(albumItem.title || albumItem.name)}&filter=albums`,
                     );
@@ -294,12 +384,13 @@ export const OxSearchView = () => {
                 type: 'album',
                 year: albumItem.year ? Number(albumItem.year) || null : null,
             };
+            saveCurrentScroll();
             prefetchOxAlbumPage(albumId, thumb);
             navigate(generatePath(AppRoute.LIBRARY_ALBUMS_DETAIL, { albumId }), {
                 state: { item: mapOxAlbumToAlbum(normalized) },
             });
         },
-        [navigate],
+        [navigate, saveCurrentScroll],
     );
 
     const openSongAlbum = useCallback(
@@ -333,6 +424,7 @@ export const OxSearchView = () => {
         (pl: any) => {
             if (!pl?.id) return;
             const thumb = resolveSearchThumb(pl);
+            saveCurrentScroll();
             prefetchOxPlaylistPage(pl.id, thumb);
             navigate(generatePath(AppRoute.PLAYLISTS_DETAIL_SONGS, { playlistId: pl.id }), {
                 state: {
@@ -347,7 +439,7 @@ export const OxSearchView = () => {
                 },
             });
         },
-        [navigate],
+        [navigate, saveCurrentScroll],
     );
 
     const openSongContextMenu = useCallback((e: ReactMouseEvent, song: any) => {
@@ -402,6 +494,7 @@ export const OxSearchView = () => {
     }, []);
 
     const handleFilterChange = (filterId: FilterKey) => {
+        saveCurrentScroll();
         const next = new URLSearchParams(searchParams);
         if (filterId === 'all') {
             next.delete('filter');
@@ -425,14 +518,26 @@ export const OxSearchView = () => {
         staleTime: 60000,
     });
 
-    // Query 2: Filtered Results (keep base items derived from query data so Back/Forward never wipes cached results)
-    const filterCacheKey = `${trimmedQuery}::${activeFilter}`;
-    const [extraPagesState, setExtraPagesState] = useState<{
-        continuation?: null | string;
-        items: any[];
-        key: string;
-    }>({ items: [], key: '' });
+    // Query 2: Filtered Results (keep base items derived from query data and cache extra pages so Back/Forward never wipes loaded rows)
+    const [extraPagesState, setExtraPagesState] = useState<SearchExtraPagesEntry>(() =>
+        navigationType === 'POP'
+            ? (searchExtraPagesCache.get(filterCacheKey) ?? { items: [], key: '' })
+            : { items: [], key: '' },
+    );
     const [isLoadingMore, setIsLoadingMore] = useState(false);
+    const [loadMoreError, setLoadMoreError] = useState(false);
+    const loadingMoreRef = useRef(false);
+    const failedContinuationRef = useRef<null | string>(null);
+
+    const effectiveExtraPages = useMemo<SearchExtraPagesEntry>(() => {
+        if (extraPagesState.key === filterCacheKey) {
+            return extraPagesState;
+        }
+        if (navigationType === 'POP') {
+            return searchExtraPagesCache.get(filterCacheKey) ?? extraPagesState;
+        }
+        return extraPagesState;
+    }, [extraPagesState, filterCacheKey, navigationType]);
 
     const filteredQuery = useQuery<SearchFilteredResponse>({
         enabled: isOnline && Boolean(trimmedQuery && activeFilter !== 'all'),
@@ -451,11 +556,11 @@ export const OxSearchView = () => {
         () =>
             deriveSearchFilteredState(
                 filteredQuery.data,
-                extraPagesState,
+                effectiveExtraPages,
                 filterCacheKey,
                 isNonVideoSearchItem,
             ),
-        [extraPagesState, filterCacheKey, filteredQuery.data],
+        [effectiveExtraPages, filterCacheKey, filteredQuery.data],
     );
 
     const sanitizedAll = useMemo(() => {
@@ -504,35 +609,90 @@ export const OxSearchView = () => {
         }
     }, [activeFilter, filteredItems, sanitizedAll]);
 
-    const handleLoadMore = async () => {
-        if (!filteredContinuation || isLoadingMore) return;
-        const requestKey = filterCacheKey;
-        setIsLoadingMore(true);
-        try {
-            const res = await axios.get<SearchFilteredResponse>(`${OX_API_BASE}/search`, {
-                params: {
-                    continuation: filteredContinuation,
-                    filter: activeFilter,
-                    q: trimmedQuery,
-                },
-            });
-            const newItems = (res.data?.items || []).filter(isNonVideoSearchItem);
-            setExtraPagesState((prev) => {
-                const prevItems = prev.key === requestKey ? prev.items : [];
-                const existingIds = new Set(prevItems.map((i) => i.id));
-                const unique = newItems.filter((item) => !existingIds.has(item.id));
-                return {
-                    continuation: res.data?.continuation || null,
-                    items: [...prevItems, ...unique],
-                    key: requestKey,
-                };
-            });
-        } catch {
-            // Keep existing items on pagination error
-        } finally {
-            setIsLoadingMore(false);
-        }
-    };
+    const activeFilterKeyRef = useRef(filterCacheKey);
+    activeFilterKeyRef.current = filterCacheKey;
+    const loadMoreAbortRef = useRef<AbortController | null>(null);
+
+    useEffect(() => {
+        loadMoreAbortRef.current?.abort();
+        loadMoreAbortRef.current = null;
+        loadingMoreRef.current = false;
+        setIsLoadingMore(false);
+        setLoadMoreError(false);
+        failedContinuationRef.current = null;
+    }, [filterCacheKey]);
+
+    const handleLoadMore = useCallback(
+        async (isManualRetry = false) => {
+            if (!filteredContinuation || loadingMoreRef.current) return;
+            if (!isManualRetry && failedContinuationRef.current === filteredContinuation) return;
+            if (isManualRetry) {
+                failedContinuationRef.current = null;
+                setLoadMoreError(false);
+            }
+            const requestKey = filterCacheKey;
+            const requestContinuation = filteredContinuation;
+            const controller = new AbortController();
+            loadMoreAbortRef.current?.abort();
+            loadMoreAbortRef.current = controller;
+            loadingMoreRef.current = true;
+            setIsLoadingMore(true);
+            try {
+                const res = await axios.get<SearchFilteredResponse>(`${OX_API_BASE}/search`, {
+                    params: {
+                        continuation: requestContinuation,
+                        filter: activeFilter,
+                        q: trimmedQuery,
+                    },
+                    signal: controller.signal,
+                });
+                if (controller.signal.aborted || activeFilterKeyRef.current !== requestKey) {
+                    return;
+                }
+                const newItems = (res.data?.items || []).filter(isNonVideoSearchItem);
+                setExtraPagesState((prev) => {
+                    const base =
+                        prev.key === requestKey
+                            ? prev
+                            : (searchExtraPagesCache.get(requestKey) ?? {
+                                  items: [],
+                                  key: requestKey,
+                              });
+                    const prevItems = base.key === requestKey ? base.items : [];
+                    const existingIds = new Set(prevItems.map((i) => i.id));
+                    const unique = newItems.filter((item) => !existingIds.has(item.id));
+                    const nextEntry: SearchExtraPagesEntry = {
+                        continuation: res.data?.continuation || null,
+                        items: [...prevItems, ...unique],
+                        key: requestKey,
+                    };
+                    setBoundedCache(
+                        searchExtraPagesCache,
+                        requestKey,
+                        nextEntry,
+                        MAX_SEARCH_EXTRA_PAGES_ENTRIES,
+                    );
+                    return nextEntry;
+                });
+                failedContinuationRef.current = null;
+                setLoadMoreError(false);
+            } catch {
+                if (controller.signal.aborted || activeFilterKeyRef.current !== requestKey) {
+                    return;
+                }
+                // Keep existing items on pagination error and stop auto-retry loop for this token.
+                failedContinuationRef.current = requestContinuation;
+                setLoadMoreError(true);
+            } finally {
+                if (loadMoreAbortRef.current === controller) {
+                    loadMoreAbortRef.current = null;
+                    loadingMoreRef.current = false;
+                    setIsLoadingMore(false);
+                }
+            }
+        },
+        [activeFilter, filterCacheKey, filteredContinuation, trimmedQuery],
+    );
 
     const localLibraryQuery = useQuery({
         enabled: !isOnline && Boolean(trimmedQuery),
@@ -567,6 +727,83 @@ export const OxSearchView = () => {
     }, [isOnline, localLibraryQuery.data?.entries, trimmedQuery]);
 
     const isLoading = activeFilter === 'all' ? summaryQuery.isLoading : filteredQuery.isLoading;
+
+    // Reset to top on new searches/tab switches, or restore saved scroll offset when returning via Back/Forward.
+    useEffect(() => {
+        if (!trimmedQuery) {
+            pendingRestoreKeyRef.current = null;
+            return undefined;
+        }
+        if (navigationType !== 'POP') {
+            pendingRestoreKeyRef.current = null;
+            const rafId = requestAnimationFrame(() => {
+                scrollSearchContainerToTop(containerRef.current);
+            });
+            return () => cancelAnimationFrame(rafId);
+        }
+
+        const targetTop = searchScrollCache.get(filterCacheKey) ?? 0;
+        if (targetTop <= 0) {
+            pendingRestoreKeyRef.current = null;
+            return undefined;
+        }
+
+        pendingRestoreKeyRef.current = filterCacheKey;
+        if (isLoading) {
+            return undefined;
+        }
+
+        let disposed = false;
+        let rafId = 0;
+        let attempts = 0;
+        let attachedViewport: HTMLElement | null = null;
+        const maxAttempts = 40;
+
+        const cancelRestore = () => {
+            disposed = true;
+            if (rafId) cancelAnimationFrame(rafId);
+            if (pendingRestoreKeyRef.current === filterCacheKey) {
+                pendingRestoreKeyRef.current = null;
+            }
+            if (attachedViewport) {
+                attachedViewport.removeEventListener('wheel', cancelRestore);
+                attachedViewport.removeEventListener('touchstart', cancelRestore);
+                attachedViewport.removeEventListener('pointerdown', cancelRestore);
+                attachedViewport.removeEventListener('keydown', cancelRestore);
+            }
+        };
+
+        const apply = () => {
+            if (disposed) return;
+            const viewport = findSearchScrollViewport(containerRef.current);
+            if (viewport && viewport !== attachedViewport) {
+                attachedViewport = viewport;
+                viewport.addEventListener('wheel', cancelRestore, { passive: true });
+                viewport.addEventListener('touchstart', cancelRestore, { passive: true });
+                viewport.addEventListener('pointerdown', cancelRestore, { passive: true });
+                viewport.addEventListener('keydown', cancelRestore, { passive: true });
+            }
+            if (viewport) {
+                const maxScroll = Math.max(0, viewport.scrollHeight - viewport.clientHeight);
+                viewport.scrollTop = Math.min(targetTop, maxScroll);
+                if (maxScroll >= targetTop - 2 && Math.abs(viewport.scrollTop - targetTop) <= 2) {
+                    cancelRestore();
+                    return;
+                }
+            }
+            attempts += 1;
+            if (attempts >= maxAttempts) {
+                cancelRestore();
+                return;
+            }
+            rafId = requestAnimationFrame(apply);
+        };
+
+        rafId = requestAnimationFrame(apply);
+        return () => {
+            cancelRestore();
+        };
+    }, [filterCacheKey, isLoading, navigationType, trimmedQuery]);
 
     if (!trimmedQuery) {
         return (
@@ -715,6 +952,7 @@ export const OxSearchView = () => {
                         isLoadingMore={isLoadingMore}
                         isPlaybackPaused={isPlaybackPaused}
                         items={filteredItems}
+                        loadMoreError={loadMoreError}
                         onLoadMore={handleLoadMore}
                         onOpenAlbum={openAlbum}
                         onOpenAlbumMenu={openAlbumContextMenu}
@@ -727,6 +965,8 @@ export const OxSearchView = () => {
                         onPlayCollection={handlePlayCollection}
                         onPlaySong={handlePlaySong}
                         onToggleFav={handleToggleFavorite}
+                        pendingRestoreKeyRef={pendingRestoreKeyRef}
+                        scrollKey={filterCacheKey}
                     />
                 )}
             </PageLoadTransition>
@@ -1285,7 +1525,8 @@ interface FilteredResultsViewProps {
     isLoadingMore: boolean;
     isPlaybackPaused: boolean;
     items: any[];
-    onLoadMore: () => void;
+    loadMoreError: boolean;
+    onLoadMore: (isManualRetry?: boolean) => void;
     onOpenAlbum: (album: any) => void;
     onOpenAlbumMenu: (e: ReactMouseEvent, album: any) => void;
     onOpenArtist: (artist: ArtistRef, thumbnail?: null | string) => void;
@@ -1297,6 +1538,8 @@ interface FilteredResultsViewProps {
     onPlayCollection: (itemType: LibraryItem, id: string) => void;
     onPlaySong: (song: any) => void;
     onToggleFav: (song: any) => void;
+    pendingRestoreKeyRef: React.RefObject<null | string>;
+    scrollKey: string;
 }
 
 const FilteredResultsView = ({
@@ -1307,6 +1550,7 @@ const FilteredResultsView = ({
     isLoadingMore,
     isPlaybackPaused,
     items,
+    loadMoreError,
     onLoadMore,
     onOpenAlbum,
     onOpenAlbumMenu,
@@ -1319,7 +1563,81 @@ const FilteredResultsView = ({
     onPlayCollection,
     onPlaySong,
     onToggleFav,
+    pendingRestoreKeyRef,
+    scrollKey,
 }: FilteredResultsViewProps) => {
+    const sentinelRef = useRef<HTMLDivElement>(null);
+
+    useEffect(() => {
+        if (!continuation || isLoadingMore || loadMoreError) return undefined;
+        let disposed = false;
+        let rafId = 0;
+        let restoreCheckTimer: null | ReturnType<typeof setTimeout> = null;
+        let attachAttempts = 0;
+        let observer: IntersectionObserver | null = null;
+
+        const attach = () => {
+            if (disposed) return;
+            const sentinel = sentinelRef.current;
+            if (!sentinel) return;
+            const root = findSearchScrollViewport(sentinel);
+            if (!root && typeof IntersectionObserver !== 'undefined') {
+                if (attachAttempts < 60) {
+                    attachAttempts += 1;
+                    rafId = requestAnimationFrame(attach);
+                }
+                return;
+            }
+            if (typeof IntersectionObserver === 'undefined') return;
+            const checkIntersection = () => {
+                if (disposed) return;
+                if (pendingRestoreKeyRef.current === scrollKey) {
+                    if (restoreCheckTimer === null) {
+                        restoreCheckTimer = setTimeout(() => {
+                            restoreCheckTimer = null;
+                            checkIntersection();
+                        }, 120);
+                    }
+                    return;
+                }
+                const el = sentinelRef.current;
+                if (!el) return;
+                const elRect = el.getBoundingClientRect();
+                const rootRect = root
+                    ? root.getBoundingClientRect()
+                    : { bottom: window.innerHeight, top: 0 };
+                if (elRect.top <= rootRect.bottom + 280 && elRect.bottom >= rootRect.top - 280) {
+                    onLoadMore(false);
+                }
+            };
+            observer = new IntersectionObserver(
+                (entries) => {
+                    if (entries.some((entry) => entry.isIntersecting)) {
+                        checkIntersection();
+                    }
+                },
+                { root, rootMargin: '280px 0px' },
+            );
+            observer.observe(sentinel);
+        };
+
+        attach();
+        return () => {
+            disposed = true;
+            if (rafId) cancelAnimationFrame(rafId);
+            if (restoreCheckTimer !== null) clearTimeout(restoreCheckTimer);
+            observer?.disconnect();
+        };
+    }, [
+        continuation,
+        isLoadingMore,
+        items.length,
+        loadMoreError,
+        onLoadMore,
+        pendingRestoreKeyRef,
+        scrollKey,
+    ]);
+
     if (items.length === 0) {
         return (
             <div className={styles.emptyState}>
@@ -1408,15 +1726,22 @@ const FilteredResultsView = ({
             )}
 
             {continuation && (
-                <div className={styles.loadMoreRow}>
-                    <button
-                        className={styles.loadMoreButton}
-                        disabled={isLoadingMore}
-                        onClick={onLoadMore}
-                        type="button"
-                    >
-                        {isLoadingMore ? 'Loading more...' : 'Load more'}
-                    </button>
+                <div
+                    aria-live="polite"
+                    className={styles.loadMoreRow}
+                    ref={sentinelRef}
+                    role="status"
+                >
+                    {isLoadingMore && <Spinner size={24} />}
+                    {!isLoadingMore && loadMoreError && (
+                        <button
+                            className={styles.loadMoreRetryButton}
+                            onClick={() => onLoadMore(true)}
+                            type="button"
+                        >
+                            Could not load more - retry
+                        </button>
+                    )}
                 </div>
             )}
         </section>

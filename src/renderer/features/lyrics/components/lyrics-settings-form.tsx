@@ -112,9 +112,7 @@ export const LyricsSettingsForm = ({ settingsKey }: LyricsSettingsFormProps) => 
                 context: 'description',
             }),
             id: 'fontSize',
-            label: t(
-                `${t('page.fullscreenPlayer.config.lyricSize')} (${t('page.fullscreenPlayer.config.synchronized')})`,
-            ),
+            label: `${t('page.fullscreenPlayer.config.lyricSize')} (${t('page.fullscreenPlayer.config.synchronized')})`,
         },
         {
             component: (
@@ -139,15 +137,13 @@ export const LyricsSettingsForm = ({ settingsKey }: LyricsSettingsFormProps) => 
                 context: 'description',
             }),
             id: 'gap',
-            label: t(
-                `${t('page.fullscreenPlayer.config.lyricGap')} (${t('page.fullscreenPlayer.config.synchronized')})`,
-            ),
+            label: `${t('page.fullscreenPlayer.config.lyricGap')} (${t('page.fullscreenPlayer.config.synchronized')})`,
         },
         {
             component: (
                 <Slider
                     defaultValue={displaySettings.paddingLeft ?? 0}
-                    label={(value) => `${value}%`}
+                    label={(value) => `${value}px`}
                     marks={[
                         { label: '0', value: 0 },
                         { label: '25', value: 25 },
@@ -172,7 +168,7 @@ export const LyricsSettingsForm = ({ settingsKey }: LyricsSettingsFormProps) => 
             component: (
                 <Slider
                     defaultValue={displaySettings.paddingRight ?? 0}
-                    label={(value) => `${value}%`}
+                    label={(value) => `${value}px`}
                     marks={[
                         { label: '0', value: 0 },
                         { label: '25', value: 25 },
@@ -265,7 +261,9 @@ export const LyricsSettingsForm = ({ settingsKey }: LyricsSettingsFormProps) => 
                     min={0}
                     onBlur={(e) => {
                         const value = Number(e.currentTarget.value);
-                        updateLyricsSetting({ lineLeadTimeMs: value });
+                        if (Number.isFinite(value)) {
+                            updateLyricsSetting({ lineLeadTimeMs: value });
+                        }
                     }}
                     step={50}
                     width={100}
@@ -368,7 +366,9 @@ export const LyricsSettingsForm = ({ settingsKey }: LyricsSettingsFormProps) => 
                     defaultValue={lyricsSettings.delayMs}
                     onBlur={(e) => {
                         const value = Number(e.currentTarget.value);
-                        updateLyricsSetting({ delayMs: value });
+                        if (Number.isFinite(value)) {
+                            updateLyricsSetting({ delayMs: value });
+                        }
                     }}
                     step={10}
                     width={100}
@@ -476,20 +476,6 @@ export const LyricsSettingsForm = ({ settingsKey }: LyricsSettingsFormProps) => 
     ];
 
     const translationSettings = [
-        {
-            component: (
-                <ListConfigBooleanControl
-                    onChange={(value) => updateLyricsSetting({ enableAutoTranslation: value })}
-                    value={lyricsSettings.enableAutoTranslation}
-                />
-            ),
-            description: t('setting.enableAutoTranslation', {
-                context: 'description',
-            }),
-            id: 'enableAutoTranslation',
-            isHidden: !isElectron(),
-            label: t('setting.enableAutoTranslation'),
-        },
         {
             component: (
                 <Select

@@ -169,7 +169,7 @@ jobs:
                     exit 0
                   fi
                   sleep 3
-                  curl -fsS -X POST "${OX_ANALYTICS_URL}/v1/updates/notify" \
+                  curl -fsS -X POST "${OX_ANALYTICS_URL%/}/v1/updates/notify" \
                     -H "Authorization: Bearer ${UPDATE_PUSH_SECRET}" \
                     -H "Content-Type: application/json" \
                     -d "{\"channel\":\"beta\",\"version\":\"${BETA_VERSION}\"}"

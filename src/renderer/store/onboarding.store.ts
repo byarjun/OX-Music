@@ -61,8 +61,7 @@ export function isValidOnboardingName(raw: string): boolean {
 }
 
 export function needsNameOnlyPrompt(): boolean {
-    const { completed } = useOnboardingStore.getState();
-    return completed && !hasSavedDisplayName() && hasSavedLanguagePreference();
+    return !hasSavedDisplayName() && hasSavedLanguagePreference();
 }
 
 export function sanitizeOnboardingName(raw: string): string {

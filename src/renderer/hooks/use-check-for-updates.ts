@@ -101,6 +101,17 @@ export function isNewerBetaVersion(candidate: string, current: string): boolean 
     return false;
 }
 
+export function isUpdateCheckDue(
+    lastCheckAt: number,
+    intervalMs = CHECK_FOR_UPDATES_INTERVAL_MS,
+    now = Date.now(),
+): boolean {
+    if (!Number.isFinite(lastCheckAt) || lastCheckAt <= 0) {
+        return true;
+    }
+    return now - lastCheckAt >= intervalMs;
+}
+
 export function resolveUpdateWsChannel(isBetaBuild: boolean): 'beta' | 'latest' {
     return isBetaBuild ? 'beta' : 'latest';
 }
@@ -149,6 +160,7 @@ export const useCheckForUpdates = () => {
     const [accessLoaded, setAccessLoaded] = useState(
         () => !isElectron() || isWindowsStoreBuild || !window.api?.utils?.getAnalyticsAccess,
     );
+    const lastCheckAtRef = useRef<number>(0);
     const lastPushVersionRef = useRef<string>('');
     const currentVersionRef = useRef(state.currentVersion);
     currentVersionRef.current = state.currentVersion;
@@ -172,11 +184,33 @@ export const useCheckForUpdates = () => {
             return undefined;
         }
 
-        const interval = setInterval(() => {
-            void checkForUpdates();
-        }, CHECK_FOR_UPDATES_INTERVAL_MS);
+        if (lastCheckAtRef.current === 0) {
+            lastCheckAtRef.current = Date.now();
+        }
 
-        return () => clearInterval(interval);
+        const runCheck = () => {
+            lastCheckAtRef.current = Date.now();
+            void checkForUpdates();
+        };
+
+        const checkIfDue = () => {
+            if (typeof document !== 'undefined' && document.hidden) {
+                return;
+            }
+            if (isUpdateCheckDue(lastCheckAtRef.current, CHECK_FOR_UPDATES_INTERVAL_MS)) {
+                runCheck();
+            }
+        };
+
+        const interval = setInterval(runCheck, CHECK_FOR_UPDATES_INTERVAL_MS);
+        window.addEventListener('focus', checkIfDue);
+        document.addEventListener('visibilitychange', checkIfDue);
+
+        return () => {
+            clearInterval(interval);
+            window.removeEventListener('focus', checkIfDue);
+            document.removeEventListener('visibilitychange', checkIfDue);
+        };
     }, [checkForUpdates, disableAutoUpdate, isWindowsStoreBuild]);
 
     useEffect(() => {
@@ -189,7 +223,9 @@ export const useCheckForUpdates = () => {
         void window.api.utils
             .getAnalyticsAccess()
             .then((initial) => {
-                setAccessState(initial);
+                if (active) {
+                    setAccessState(initial);
+                }
             })
             .catch(() => {
                 // Keep default enabled state if IPC unavailable
@@ -271,6 +307,9 @@ export const useCheckForUpdates = () => {
 
             pushCheckTimer = setTimeout(() => {
                 pushCheckTimer = null;
+                if (disposed || !shouldHandleReleasePush(disableAutoUpdateRef.current)) {
+                    return;
+                }
                 void checkForUpdates().then((result) => {
                     if (disposed || result?.updateAvailable) {
                         return;
@@ -278,9 +317,18 @@ export const useCheckForUpdates = () => {
                     // Retry once in case GitHub CDN is still propagating latest-beta.yml
                     cdnRetryTimer = setTimeout(() => {
                         cdnRetryTimer = null;
-                        if (!disposed) {
-                            void checkForUpdates();
+                        if (disposed || !shouldHandleReleasePush(disableAutoUpdateRef.current)) {
+                            return;
                         }
+                        void checkForUpdates().then((retryResult) => {
+                            if (
+                                !disposed &&
+                                !retryResult?.updateAvailable &&
+                                lastPushVersionRef.current === cleanVersion
+                            ) {
+                                lastPushVersionRef.current = '';
+                            }
+                        });
                     }, PUSH_CHECK_CDN_RETRY_MS);
                 });
             }, PUSH_CHECK_INITIAL_DELAY_MS);

@@ -48,6 +48,7 @@ export class InnerTubeHttpError extends Error {
 
 export class InnerTubeService {
     private inflightRequests = new Map<string, Promise<any>>();
+    private lastBotRefreshAt = 0;
     private locale = { gl: 'US', hl: 'en' };
     private visitorData: null | string = null;
     private visitorDataPromise: null | Promise<null | string> = null;
@@ -195,24 +196,27 @@ export class InnerTubeService {
                 (err.status === 400 || err.status === 403)
             ) {
                 const prevVisitorData = this.visitorData;
-                this.visitorData = null;
                 const freshVisitorData = await this.refreshVisitorData(
                     true,
                     prevVisitorData,
                     videoId,
                 );
-                if (freshVisitorData) {
+                if (freshVisitorData && freshVisitorData !== prevVisitorData) {
                     return this.request('player', client, body, {}, signal);
                 }
             }
             throw err;
         }
-        const needsVisitorRefresh = isBotVisitorRejection(response) || !response?.playabilityStatus;
-        if (client === CLIENTS.VISIONOS && needsVisitorRefresh) {
+        const isBotRejected = isBotVisitorRejection(response);
+        const needsVisitorRefresh = isBotRejected || !response?.playabilityStatus;
+        const canRefreshFallback = isBotRejected && Date.now() - this.lastBotRefreshAt > 5_000;
+        if (needsVisitorRefresh && (client === CLIENTS.VISIONOS || canRefreshFallback)) {
+            if (isBotRejected) {
+                this.lastBotRefreshAt = Date.now();
+            }
             const prevVisitorData = this.visitorData;
-            this.visitorData = null;
             const freshVisitorData = await this.refreshVisitorData(true, prevVisitorData, videoId);
-            if (freshVisitorData) {
+            if (freshVisitorData && freshVisitorData !== prevVisitorData) {
                 return this.request('player', client, body, {}, signal);
             }
         }
@@ -229,9 +233,15 @@ export class InnerTubeService {
         }
         if (force && this.visitorDataPromise) {
             await this.visitorDataPromise;
+            if (this.visitorData && this.visitorData !== excludeToken) {
+                return this.visitorData;
+            }
+            if (this.visitorDataPromise) {
+                return this.visitorDataPromise;
+            }
         }
 
-        this.visitorDataPromise = (async () => {
+        const refreshPromise = (async () => {
             try {
                 const text = await httpsGetTextIpv4(
                     'https://music.youtube.com/sw.js_data',
@@ -271,13 +281,15 @@ export class InnerTubeService {
                 }
             }
 
-            this.visitorDataPromise = null;
             return this.visitorData;
         })().finally(() => {
-            this.visitorDataPromise = null;
+            if (this.visitorDataPromise === refreshPromise) {
+                this.visitorDataPromise = null;
+            }
         });
 
-        return this.visitorDataPromise;
+        this.visitorDataPromise = refreshPromise;
+        return refreshPromise;
     }
 
     async request<T = any>(
@@ -296,7 +308,7 @@ export class InnerTubeService {
 
         const serializedBody = JSON.stringify(body);
         const dedupeKey = !signal
-            ? `${endpoint}:${client.clientId}:${url.search}:${serializedBody}`
+            ? `${endpoint}:${client.clientId}:${this.visitorData ?? ''}:${url.search}:${serializedBody}`
             : '';
         if (dedupeKey) {
             const existing = this.inflightRequests.get(dedupeKey);

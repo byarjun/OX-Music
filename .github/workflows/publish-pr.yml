@@ -42,7 +42,7 @@ jobs:
               uses: pnpm/action-setup@v4
 
             - name: Install dependencies
-              run: pnpm install
+              run: pnpm install --frozen-lockfile
 
             - name: Build for Windows
               if: ${{ matrix.os == 'windows-latest' }}
@@ -83,7 +83,7 @@ jobs:
             - name: Zip Linux Binaries
               if: ${{ matrix.os == 'ubuntu-latest' }}
               run: |
-                  zip -r dist/linux-binaries.zip dist/*.{AppImage,deb,tar.xz}
+                  zip -r dist/linux-binaries.zip dist/*.{AppImage,deb}
 
             - name: Zip MacOS Binaries
               if: ${{ matrix.os == 'macos-26' }}

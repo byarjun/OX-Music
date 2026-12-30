@@ -19,12 +19,27 @@ import { Progress } from '/@/shared/components/progress/progress';
 import { Stack } from '/@/shared/components/stack/stack';
 import { Text } from '/@/shared/components/text/text';
 
-const UPDATE_REMIND_INTERVAL_MS = 6 * 60 * 60 * 1000;
-const UPDATE_SNOOZE_STORAGE_KEY = 'update_snooze';
+export const UPDATE_REMIND_INTERVAL_MS = 6 * 60 * 60 * 1000;
+export const UPDATE_SNOOZE_STORAGE_KEY = 'update_snooze';
 
 interface UpdateSnoozeState {
     at: number;
     version: string;
+}
+
+export function getRemainingSnoozeMs(version: string, now = Date.now()): number {
+    const snooze = readUpdateSnooze();
+    if (!snooze || snooze.version !== version) {
+        return 0;
+    }
+    return Math.max(0, snooze.at + UPDATE_REMIND_INTERVAL_MS - now);
+}
+
+export function shouldAutoOpenAfterDownload(version: string, now = Date.now()): boolean {
+    if (!version) {
+        return true;
+    }
+    return getRemainingSnoozeMs(version, now) <= 0;
 }
 
 function clearUpdateSnooze(): void {
@@ -33,14 +48,6 @@ function clearUpdateSnooze(): void {
     } catch {
         // Ignore storage unavailability
     }
-}
-
-function getRemainingSnoozeMs(version: string, now = Date.now()): number {
-    const snooze = readUpdateSnooze();
-    if (!snooze || snooze.version !== version) {
-        return 0;
-    }
-    return Math.max(0, snooze.at + UPDATE_REMIND_INTERVAL_MS - now);
 }
 
 function readUpdateSnooze(): null | UpdateSnoozeState {
@@ -69,7 +76,6 @@ function writeUpdateSnooze(version: string, at = Date.now()): void {
 export const UpdateAvailableDialog = () => {
     const [opened, setOpened] = useState(false);
     const [minimized, setMinimized] = useState(false);
-    const [version, setVersion] = useState<string>('');
     const [snoozeTick, setSnoozeTick] = useState(0);
     const { t } = useTranslation();
 
@@ -85,13 +91,13 @@ export const UpdateAvailableDialog = () => {
         ? (effectiveState.downloadedVersion ??
           effectiveState.availableVersion ??
           effectiveState.currentVersion)
-        : version;
+        : '';
     const hasPromptableUpdate = isInteractive
         ? Boolean(
               (state.status === 'available' && state.availableVersion) ||
               (state.status === 'downloaded' && state.downloadedVersion),
           )
-        : Boolean(version);
+        : false;
 
     const schedulePrompt = useCallback((nextVersion: string) => {
         if (remindTimerRef.current) {
@@ -121,17 +127,6 @@ export const UpdateAvailableDialog = () => {
     }, []);
 
     useEffect(() => {
-        if (!isElectron() || isInteractive || isWindowsStoreBuild) return undefined;
-
-        const handleUpdateAvailable = (newVersion: string) => {
-            setVersion(newVersion);
-            schedulePrompt(newVersion);
-        };
-
-        return window.api.utils.rendererUpdateAvailable(handleUpdateAvailable);
-    }, [isInteractive, isWindowsStoreBuild, schedulePrompt]);
-
-    useEffect(() => {
         if (!isInteractive) return undefined;
 
         const handleOpenDialog = () => {
@@ -147,10 +142,24 @@ export const UpdateAvailableDialog = () => {
 
     useEffect(() => {
         if (isWindowsStoreBuild || minimized || !hasPromptableUpdate || !targetVersion || opened) {
-            return;
+            return undefined;
         }
 
         schedulePrompt(targetVersion);
+
+        const handleWake = () => {
+            if (typeof document !== 'undefined' && document.hidden) {
+                return;
+            }
+            schedulePrompt(targetVersion);
+        };
+
+        window.addEventListener('focus', handleWake);
+        document.addEventListener('visibilitychange', handleWake);
+        return () => {
+            window.removeEventListener('focus', handleWake);
+            document.removeEventListener('visibilitychange', handleWake);
+        };
     }, [
         hasPromptableUpdate,
         isWindowsStoreBuild,
@@ -174,9 +183,12 @@ export const UpdateAvailableDialog = () => {
 
         if (prevStatus === 'downloading' && effectiveState.status === 'downloaded') {
             setMinimized(false);
+            if (!shouldAutoOpenAfterDownload(targetVersion)) {
+                return;
+            }
             setOpened(true);
         }
-    }, [effectiveState.status]);
+    }, [effectiveState.status, targetVersion]);
 
     const handleLater = () => {
         if (isInstalling) {

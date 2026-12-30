@@ -521,6 +521,28 @@ export async function fetchOxNextRadio(args: {
     };
 }
 
+export async function fetchOxPopularSongsForQuery(args: {
+    query: string;
+    signal?: AbortSignal;
+}): Promise<Song[]> {
+    const query = args.query.trim();
+    if (!query) return [];
+    const res = await axios.get<{ items?: OxYTItem[] }>(`${OX_API_BASE}/search`, {
+        params: { filter: 'songs', q: query },
+        signal: args.signal,
+    });
+    const rawItems = Array.isArray(res.data?.items) ? res.data.items : [];
+    const songItems = rawItems.filter(
+        (item): item is OxSongItem =>
+            Boolean(item) &&
+            item.type === 'song' &&
+            'id' in item &&
+            typeof item.id === 'string' &&
+            item.id.length > 0,
+    );
+    return songItems.map((item, idx) => mapOxSongToSong(item, idx));
+}
+
 export async function fetchOxRelatedPage(
     videoId: string,
     signal?: AbortSignal,

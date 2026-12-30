@@ -193,12 +193,15 @@ const createMpv = async (data: {
         params,
     );
 
+    let mpvStarted = false;
     try {
         await mpv.start();
+        mpvStarted = true;
         log.info('mpv initialized', { binary: resolvedBinaryPath ?? 'bundled/default' });
     } catch (error: any) {
         log.error('mpv failed to start', error);
-    } finally {
+    }
+    if (mpvStarted) {
         await mpv.setMultipleProperties(properties || {});
     }
 

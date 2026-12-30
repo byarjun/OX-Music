@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect } from 'react';
 
 import {
-    hasSavedDisplayName,
+    needsNameOnlyPrompt,
     shouldAutoOpenWelcome,
     useOnboardingStore,
 } from '/@/renderer/store/onboarding.store';
@@ -26,7 +26,7 @@ export const OnboardingHost = () => {
     const displayName = useProfileStore((state) => state.displayName);
 
     useEffect(() => {
-        if (!shouldAutoOpenWelcome() && hasSavedDisplayName()) {
+        if (!shouldAutoOpenWelcome() && !needsNameOnlyPrompt()) {
             return undefined;
         }
         openWelcome();

@@ -41,14 +41,14 @@ if (replaceIfVersionMissing) {
     // Replace all releases with only the current version
     metainfo.component.releases.release = [newRelease];
 } else {
-    // Default behavior: add new release if it doesn't exist
-    const releaseExists =
-        metainfo.component.releases.release.findIndex(
-            (release) => release['@_version'] === version,
-        ) !== -1;
+    // Default behavior: add new release if it doesn't exist (normalize single release object to array)
+    const rawReleases = metainfo.component.releases?.release;
+    const releases = Array.isArray(rawReleases) ? rawReleases : rawReleases ? [rawReleases] : [];
+    const releaseExists = releases.findIndex((release) => release['@_version'] === version) !== -1;
     if (!releaseExists) {
-        metainfo.component.releases.release.unshift(newRelease);
+        releases.unshift(newRelease);
     }
+    metainfo.component.releases = { ...(metainfo.component.releases || {}), release: releases };
 }
 
 const builder = new XMLBuilder({ format: true, ignoreAttributes: false, indentBy: '  ' });

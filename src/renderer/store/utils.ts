@@ -7,6 +7,7 @@ import mergeWith from 'lodash/mergeWith';
 import { logger } from '/@/renderer/utils/logger';
 
 type PlayerStorePersistedSlice = {
+    playbackContext?: unknown;
     player?: unknown;
     queue?: QueueData;
 };
@@ -91,12 +92,13 @@ export function flushPersistedPlayerStore(): void {
 function writePlayerStoreNow(name: string, value: { state: unknown; version?: number }): void {
     const { state: rawState, version } = value;
     const state = rawState as PlayerStorePersistedSlice;
+    const playbackContext = state.playbackContext;
     const player = state.player;
 
     void set(
         name,
         JSON.stringify({
-            state: { player },
+            state: { playbackContext, player },
             version,
         }),
     );
@@ -133,7 +135,10 @@ export const playerStoreStorage: PersistStorage<unknown> = {
             return null;
         }
 
-        let parsed: { state?: { player?: unknown; queue?: QueueData }; version?: number };
+        let parsed: {
+            state?: { playbackContext?: unknown; player?: unknown; queue?: QueueData };
+            version?: number;
+        };
         try {
             parsed = JSON.parse(mainRaw as string);
         } catch (error) {
@@ -159,6 +164,7 @@ export const playerStoreStorage: PersistStorage<unknown> = {
 
         return {
             state: {
+                playbackContext: parsed.state?.playbackContext,
                 player: parsed.state?.player,
                 queue,
             } satisfies PlayerStorePersistedSlice,

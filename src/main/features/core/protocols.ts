@@ -1,6 +1,7 @@
 import { createReadStream } from 'node:fs';
 import { stat as fsStat } from 'node:fs/promises';
 import { Readable } from 'node:stream';
+import { pathToFileURL } from 'node:url';
 
 export const CUSTOM_FONT_PROTOCOL = 'ox';
 export const CUSTOM_MEDIA_PROTOCOL = 'ox-media';
@@ -54,7 +55,7 @@ export function createCustomFontProtocolHandler(deps: {
 
         let response: Response;
         try {
-            response = await deps.fetchFile(`file:${filePath}`);
+            response = await deps.fetchFile(pathToFileURL(filePath).href);
         } catch {
             return new Response(null, { status: 404, statusText: 'Not Found' });
         }

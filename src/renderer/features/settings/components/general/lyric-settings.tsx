@@ -319,22 +319,6 @@ export const LyricSettings = memo(() => {
             isHidden: !isElectron(),
             title: t('setting.translationApiKey'),
         },
-        {
-            control: (
-                <Switch
-                    aria-label="Enable auto translation"
-                    defaultChecked={settings.enableAutoTranslation}
-                    onChange={(e) =>
-                        updateSetting({ enableAutoTranslation: e.currentTarget.checked })
-                    }
-                />
-            ),
-            description: t('setting.enableAutoTranslation', {
-                context: 'description',
-            }),
-            isHidden: !isElectron(),
-            title: t('setting.enableAutoTranslation'),
-        },
     ];
 
     return <SettingsSection options={lyricOptions} title={t('page.setting.lyrics')} />;

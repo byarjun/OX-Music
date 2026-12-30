@@ -32,6 +32,13 @@ function getUserAgentForStreamUrl(url: string): string {
     return CLIENTS.VISIONOS.userAgent;
 }
 
+function isBotGateFailure(playabilityStatus?: null | string, reason?: null | string): boolean {
+    if (playabilityStatus !== 'LOGIN_REQUIRED' && playabilityStatus !== 'UNPLAYABLE') {
+        return false;
+    }
+    return /\bbot\b|\brobot\b|sign\s+in/i.test(String(reason || ''));
+}
+
 function isStreamUrlExpiringSoon(url: string, bufferSec = 60): boolean {
     try {
         const expireParam = new URL(url).searchParams.get('expire');
@@ -250,11 +257,19 @@ export class StreamController {
                 );
                 chunkBytes = refreshedPlan.chunkBytes;
                 initialChunkEnd = refreshedPlan.initialChunkEnd;
-                upstreamRes = await fetchUpstreamResponse(
-                    selectedFormat.url,
-                    refreshedPlan.fetchHeaders,
-                    abortController.signal,
-                );
+                try {
+                    upstreamRes = await fetchUpstreamResponse(
+                        selectedFormat.url,
+                        refreshedPlan.fetchHeaders,
+                        abortController.signal,
+                    );
+                } catch (err) {
+                    console.warn(
+                        `[StreamProxy] Retry fetch failed on ${redactSignedUrl(selectedFormat.url)}:`,
+                        err instanceof Error ? err.message : err,
+                    );
+                    upstreamRes = new Response(null, { status: 403 });
+                }
             }
 
             if (!upstreamRes.ok && upstreamRes.status !== 206) {
@@ -293,12 +308,23 @@ export class StreamController {
                 totalSize !== undefined;
 
             if (isMultiChunk) {
-                const targetEnd =
+                const rawTargetEnd =
                     explicitEnd !== undefined
                         ? explicitEnd
                         : totalSize !== undefined
                           ? totalSize - 1
                           : initialChunkEnd;
+                const targetEnd =
+                    totalSize !== undefined && rawTargetEnd !== undefined
+                        ? Math.min(rawTargetEnd, totalSize - 1)
+                        : rawTargetEnd;
+                if (targetEnd !== undefined && targetEnd < reqStart) {
+                    void upstreamRes.body?.cancel();
+                    res.status(416)
+                        .setHeader('Content-Range', `bytes */${totalSize ?? '*'}`)
+                        .end();
+                    return;
+                }
 
                 res.status(rangeHeader ? 206 : 200);
                 res.setHeader(
@@ -339,10 +365,13 @@ export class StreamController {
 
                 try {
                     if (upstreamRes.body) {
-                        nextOffset += await pipeReadableStream(
+                        await pipeReadableStream(
                             upstreamRes.body,
                             res,
                             () => aborted,
+                            (n) => {
+                                nextOffset += n;
+                            },
                         );
                     }
                 } catch {
@@ -352,10 +381,10 @@ export class StreamController {
                 let failed = false;
                 while (!aborted && targetEnd !== undefined && nextOffset <= targetEnd) {
                     const chunkEnd = Math.min(targetEnd, nextOffset + chunkBytes - 1);
-                    let chunkWritten = 0;
                     let chunkSucceeded = false;
 
                     for (let attempt = 0; attempt <= 2 && !aborted; attempt += 1) {
+                        let attemptWritten = 0;
                         try {
                             if (
                                 isStreamUrlExpiringSoon(selectedFormat.url, 120) &&
@@ -424,25 +453,33 @@ export class StreamController {
                             if (!chunkRes.body) {
                                 break;
                             }
-                            chunkWritten = await pipeReadableStream(
+                            await pipeReadableStream(
                                 chunkRes.body,
                                 res,
                                 () => aborted,
+                                (n) => {
+                                    attemptWritten += n;
+                                    nextOffset += n;
+                                },
                             );
-                            if (chunkWritten > 0) {
+                            if (attemptWritten > 0) {
                                 chunkSucceeded = true;
                                 break;
                             }
                         } catch {
                             if (aborted) break;
+                            if (attemptWritten > 0) {
+                                // Bytes were already flushed to res; resume from the updated nextOffset.
+                                chunkSucceeded = true;
+                                break;
+                            }
                         }
                     }
 
-                    if (!chunkSucceeded || chunkWritten === 0) {
+                    if (!chunkSucceeded) {
                         failed = !aborted;
                         break;
                     }
-                    nextOffset += chunkWritten;
                 }
 
                 finishChunkStream(!failed && targetEnd !== undefined && nextOffset > targetEnd);
@@ -491,7 +528,14 @@ export class StreamController {
             while (!aborted) {
                 if (currentBody) {
                     try {
-                        bytesSent += await pipeReadableStream(currentBody, res, () => aborted);
+                        await pipeReadableStream(
+                            currentBody,
+                            res,
+                            () => aborted,
+                            (n) => {
+                                bytesSent += n;
+                            },
+                        );
                     } catch (pipeErr) {
                         if (aborted) return;
                         console.warn(
@@ -721,6 +765,7 @@ export async function resolveStreamDetails(
     if (clients.length === 0) {
         throw new Error(`No remaining Innertube clients to try for track ${id}`);
     }
+    const promiseRef: { current: null | Promise<SongDetailsResult> } = { current: null };
     const promise = (async () => {
         let parsed: null | SongDetailsResult = cached || null;
         for (const client of clients) {
@@ -732,7 +777,13 @@ export async function resolveStreamDetails(
                     candidate.videoFormats?.some((f) => f.hasDirectUrl),
                 );
 
-                if (!parsed || hasPlayableAudio || hasPlayableVideo) {
+                const parsedHasVideo = Boolean(parsed?.videoFormats?.some((f) => f.hasDirectUrl));
+                if (
+                    !parsed ||
+                    (preferVideo
+                        ? hasPlayableVideo || (!parsedHasVideo && hasPlayableAudio)
+                        : hasPlayableAudio || hasPlayableVideo)
+                ) {
                     parsed = candidate;
                 }
                 if (preferVideo ? hasPlayableVideo && hasPlayableAudio : hasPlayableAudio) {
@@ -759,26 +810,35 @@ export async function resolveStreamDetails(
         }
 
         // Avoid long caching when URL expires soon, failed, or fell back to 1MB-capped Android clients.
+        const isCurrentInflight =
+            isClientFiltered ||
+            !inflightResolutions.has(inflightKey) ||
+            inflightResolutions.get(inflightKey) === promiseRef.current;
         const bestUrl = parsed.bestFormat?.url || parsed.formats.find((f) => f.hasDirectUrl)?.url;
         let ttlSec = 15;
-        if (bestUrl) {
-            if (isAndroidStreamUrl(bestUrl)) {
-                ttlSec = 60;
+        if (isCurrentInflight) {
+            if (bestUrl) {
+                ttlSec = isAndroidStreamUrl(bestUrl) ? 60 : computeStreamCacheTtlSec(bestUrl);
+                streamInfoCache.set(cacheKey, parsed, ttlSec);
+            } else if (isBotGateFailure(parsed.playabilityStatus, parsed.playabilityReason)) {
+                // Do not poison the cache with a transient YouTube bot check so the next attempt retries fresh.
+                streamInfoCache.delete(cacheKey);
             } else {
-                ttlSec = computeStreamCacheTtlSec(bestUrl);
+                if (
+                    parsed.playabilityStatus === 'LOGIN_REQUIRED' ||
+                    parsed.playabilityStatus === 'UNPLAYABLE'
+                ) {
+                    ttlSec = 300;
+                }
+                streamInfoCache.set(cacheKey, parsed, ttlSec);
             }
-        } else if (
-            parsed.playabilityStatus === 'LOGIN_REQUIRED' ||
-            parsed.playabilityStatus === 'UNPLAYABLE'
-        ) {
-            ttlSec = 300;
         }
-        streamInfoCache.set(cacheKey, parsed, ttlSec);
 
         return parsed;
     })();
 
     if (!isClientFiltered) {
+        promiseRef.current = promise;
         inflightResolutions.set(inflightKey, promise);
     }
     try {
@@ -920,6 +980,7 @@ async function pipeReadableStream(
     body: ReadableStream<Uint8Array>,
     res: Response,
     isAborted: () => boolean,
+    onBytesWritten?: (bytes: number) => void,
 ): Promise<number> {
     const reader = body.getReader();
     let written = 0;
@@ -953,7 +1014,9 @@ async function pipeReadableStream(
             }
             if (value && value.byteLength > 0) {
                 written += value.byteLength;
-                if (!res.write(value)) {
+                const accepted = res.write(value);
+                onBytesWritten?.(value.byteLength);
+                if (!accepted) {
                     const backpressureStartedAt = Date.now();
                     await new Promise<void>((resolve) => {
                         const onDrain = () => {

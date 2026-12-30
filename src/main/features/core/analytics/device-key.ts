@@ -4,8 +4,10 @@ import fs from 'node:fs';
 
 const DEVICE_KEY_DOMAIN = 'ox-music-install-device-v1';
 const MIN_RAW_ID_LENGTH = 8;
+const FAILED_RETRY_COOLDOWN_MS = 60_000;
 
-let cachedDeviceKey: null | string | undefined;
+let cachedDeviceKey: null | string = null;
+let lastFailureAt = 0;
 
 /**
  * Hashes a raw OS machine identifier locally with SHA-256 and a product domain prefix.
@@ -36,8 +38,11 @@ export function parseWindowsMachineGuid(output: string): null | string {
 }
 
 export function resolveAnalyticsDeviceKey(): null | string {
-    if (cachedDeviceKey !== undefined) {
+    if (cachedDeviceKey !== null) {
         return cachedDeviceKey;
+    }
+    if (lastFailureAt > 0 && Date.now() - lastFailureAt < FAILED_RETRY_COOLDOWN_MS) {
+        return null;
     }
     let raw: null | string = null;
     try {
@@ -73,8 +78,14 @@ export function resolveAnalyticsDeviceKey(): null | string {
     } catch {
         raw = null;
     }
-    cachedDeviceKey = hashRawDeviceId(raw);
-    return cachedDeviceKey;
+    const hashed = hashRawDeviceId(raw);
+    if (hashed) {
+        cachedDeviceKey = hashed;
+        lastFailureAt = 0;
+    } else {
+        lastFailureAt = Date.now();
+    }
+    return hashed;
 }
 
 function readLinuxMachineId(): null | string {

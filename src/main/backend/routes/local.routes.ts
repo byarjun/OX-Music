@@ -67,16 +67,33 @@ localRouter.get('/local/stream', (req: Request, res: Response): void => {
     res.setHeader('Content-Type', mimeType);
 
     if (rangeHeader && rangeHeader.startsWith('bytes=')) {
-        const parts = rangeHeader.replace(/bytes=/, '').split('-');
-        const start = Number.parseInt(parts[0], 10);
-        const rawEnd = parts[1] ? Number.parseInt(parts[1], 10) : size - 1;
-
-        if (Number.isNaN(start) || start < 0 || start >= size) {
+        const match = /^bytes=(\d*)-(\d*)$/.exec(rangeHeader.trim());
+        if (!match || (!match[1] && !match[2]) || size <= 0) {
             res.status(416).setHeader('Content-Range', `bytes */${size}`).end();
             return;
         }
 
-        const end = Number.isNaN(rawEnd) ? size - 1 : Math.min(rawEnd, size - 1);
+        let start: number;
+        let end: number;
+        if (!match[1]) {
+            const suffixLength = Number.parseInt(match[2], 10);
+            if (!Number.isFinite(suffixLength) || suffixLength <= 0) {
+                res.status(416).setHeader('Content-Range', `bytes */${size}`).end();
+                return;
+            }
+            start = Math.max(0, size - suffixLength);
+            end = size - 1;
+        } else {
+            start = Number.parseInt(match[1], 10);
+            const rawEnd = match[2] ? Number.parseInt(match[2], 10) : size - 1;
+            end = Number.isNaN(rawEnd) ? size - 1 : Math.min(rawEnd, size - 1);
+        }
+
+        if (Number.isNaN(start) || Number.isNaN(end) || start < 0 || start >= size || end < start) {
+            res.status(416).setHeader('Content-Range', `bytes */${size}`).end();
+            return;
+        }
+
         const chunkSize = end - start + 1;
 
         res.status(206);

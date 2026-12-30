@@ -30,35 +30,122 @@ export interface HomeLanguageOption {
     exploreCategories: string[];
     id: string;
     label: string;
+    popularQuery: string;
 }
 
 export const HOME_LANGUAGE_OPTIONS: HomeLanguageOption[] = [
-    { chartMatch: 'tamil', exploreCategories: ['Tamil'], id: 'tamil', label: 'Tamil' },
-    { chartMatch: 'hindi', exploreCategories: ['Hindi'], id: 'hindi', label: 'Hindi' },
+    {
+        chartMatch: 'tamil',
+        exploreCategories: ['Tamil'],
+        id: 'tamil',
+        label: 'Tamil',
+        popularQuery: 'top Tamil hit songs',
+    },
+    {
+        chartMatch: 'hindi',
+        exploreCategories: ['Hindi'],
+        id: 'hindi',
+        label: 'Hindi',
+        popularQuery: 'top Hindi hit songs',
+    },
     {
         chartMatch: 'international',
         exploreCategories: ['Pop', 'Indie & alternative', 'Hip-hop'],
         id: 'english',
         label: 'English',
+        popularQuery: 'top English pop hits',
     },
-    { chartMatch: 'telugu', exploreCategories: ['Telugu'], id: 'telugu', label: 'Telugu' },
+    {
+        chartMatch: 'telugu',
+        exploreCategories: ['Telugu'],
+        id: 'telugu',
+        label: 'Telugu',
+        popularQuery: 'top Telugu hit songs',
+    },
     {
         chartMatch: 'malayalam',
         exploreCategories: ['Malayalam'],
         id: 'malayalam',
         label: 'Malayalam',
+        popularQuery: 'top Malayalam hit songs',
     },
-    { chartMatch: 'kannada', exploreCategories: ['Kannada'], id: 'kannada', label: 'Kannada' },
-    { chartMatch: 'punjabi', exploreCategories: ['Punjabi'], id: 'punjabi', label: 'Punjabi' },
-    { chartMatch: 'bengali', exploreCategories: ['Bengali'], id: 'bengali', label: 'Bengali' },
-    { chartMatch: 'marathi', exploreCategories: ['Marathi'], id: 'marathi', label: 'Marathi' },
-    { chartMatch: 'gujarati', exploreCategories: ['Gujarati'], id: 'gujarati', label: 'Gujarati' },
-    { chartMatch: 'haryanvi', exploreCategories: ['Haryanvi'], id: 'haryanvi', label: 'Haryanvi' },
-    { chartMatch: 'bhojpuri', exploreCategories: ['Bhojpuri'], id: 'bhojpuri', label: 'Bhojpuri' },
-    { chartMatch: 'k-pop', exploreCategories: ['K-Pop'], id: 'kpop', label: 'K-Pop' },
-    { chartMatch: 'j-pop', exploreCategories: ['J-Pop'], id: 'jpop', label: 'J-Pop' },
-    { chartMatch: 'arabic', exploreCategories: ['Arabic'], id: 'arabic', label: 'Arabic' },
-    { chartMatch: 'latin', exploreCategories: ['Latin'], id: 'latin', label: 'Latin' },
+    {
+        chartMatch: 'kannada',
+        exploreCategories: ['Kannada'],
+        id: 'kannada',
+        label: 'Kannada',
+        popularQuery: 'top Kannada hit songs',
+    },
+    {
+        chartMatch: 'punjabi',
+        exploreCategories: ['Punjabi'],
+        id: 'punjabi',
+        label: 'Punjabi',
+        popularQuery: 'top Punjabi hit songs',
+    },
+    {
+        chartMatch: 'bengali',
+        exploreCategories: ['Bengali'],
+        id: 'bengali',
+        label: 'Bengali',
+        popularQuery: 'top Bengali hit songs',
+    },
+    {
+        chartMatch: 'marathi',
+        exploreCategories: ['Marathi'],
+        id: 'marathi',
+        label: 'Marathi',
+        popularQuery: 'top Marathi hit songs',
+    },
+    {
+        chartMatch: 'gujarati',
+        exploreCategories: ['Gujarati'],
+        id: 'gujarati',
+        label: 'Gujarati',
+        popularQuery: 'top Gujarati hit songs',
+    },
+    {
+        chartMatch: 'haryanvi',
+        exploreCategories: ['Haryanvi'],
+        id: 'haryanvi',
+        label: 'Haryanvi',
+        popularQuery: 'top Haryanvi hit songs',
+    },
+    {
+        chartMatch: 'bhojpuri',
+        exploreCategories: ['Bhojpuri'],
+        id: 'bhojpuri',
+        label: 'Bhojpuri',
+        popularQuery: 'top Bhojpuri hit songs',
+    },
+    {
+        chartMatch: 'k-pop',
+        exploreCategories: ['K-Pop'],
+        id: 'kpop',
+        label: 'K-Pop',
+        popularQuery: 'top K-Pop hit songs',
+    },
+    {
+        chartMatch: 'j-pop',
+        exploreCategories: ['J-Pop'],
+        id: 'jpop',
+        label: 'J-Pop',
+        popularQuery: 'top J-Pop hit songs',
+    },
+    {
+        chartMatch: 'arabic',
+        exploreCategories: ['Arabic'],
+        id: 'arabic',
+        label: 'Arabic',
+        popularQuery: 'top Arabic hit songs',
+    },
+    {
+        chartMatch: 'latin',
+        exploreCategories: ['Latin'],
+        id: 'latin',
+        label: 'Latin',
+        popularQuery: 'top Latin hit songs',
+    },
 ];
 
 export interface ArtistAffinityEntry {
@@ -1228,6 +1315,23 @@ export function resolveExploreTargetsForLanguages(
     }
 
     return targets;
+}
+
+export function resolvePopularQueriesForLanguages(
+    selectedIds: string[],
+): Array<{ languageId: string; query: string }> {
+    if (isAllLanguagesSelection(selectedIds)) return [];
+
+    const results: Array<{ languageId: string; query: string }> = [];
+    const seen = new Set<string>();
+    for (const langId of selectedIds) {
+        if (seen.has(langId)) continue;
+        const option = HOME_LANGUAGE_OPTIONS.find((opt) => opt.id === langId);
+        if (!option?.popularQuery) continue;
+        seen.add(langId);
+        results.push({ languageId: option.id, query: option.popularQuery });
+    }
+    return results;
 }
 
 export function scoreJumpBackInAlbum(

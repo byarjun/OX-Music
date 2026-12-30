@@ -9,6 +9,12 @@ import { isOfflineNow, showOfflinePlayToast } from '/@/renderer/store/network.st
 import { logger } from '/@/renderer/utils/logger';
 import { PlayerStatus } from '/@/shared/types/types';
 
+export interface PermanentStreamFailure {
+    playabilityStatus?: string;
+    reason?: string;
+    status: number;
+}
+
 export interface WebPlayerEngineHandle extends AudioPlayer {
     player1(): {
         ref: null | ReactPlayer;
@@ -29,7 +35,7 @@ interface WebPlayerEngineProps {
     onDurationPlayer2?: (duration: number) => void;
     onEndedPlayer1: () => void;
     onEndedPlayer2: () => void;
-    onErrorPause: () => void;
+    onErrorPause: (failure?: PermanentStreamFailure) => void;
     onProgressPlayer1: (e: PlayerOnProgressProps) => void;
     onProgressPlayer2: (e: PlayerOnProgressProps) => void;
     onStartedPlayer1: (player: ReactPlayer) => void;
@@ -39,6 +45,7 @@ interface WebPlayerEngineProps {
     playerStatus: PlayerStatus;
     preloadInactive?: boolean;
     preservesPitch: boolean;
+    shouldSkipPermanentFailure?: (failure: PermanentStreamFailure) => boolean;
     speed?: number;
     src1: string | undefined;
     src2: string | undefined;
@@ -210,6 +217,7 @@ export const WebPlayerEngine = (props: WebPlayerEngineProps) => {
         playerStatus,
         preloadInactive = true,
         preservesPitch,
+        shouldSkipPermanentFailure,
         speed,
         src1,
         src2,
@@ -234,7 +242,10 @@ export const WebPlayerEngine = (props: WebPlayerEngineProps) => {
     const playerNumRef = useRef(playerNum);
     const isTransitioningRef = useRef(isTransitioning);
     const playerStatusRef = useRef(playerStatus);
+    const src1Ref = useRef(src1);
+    const src2Ref = useRef(src2);
     const onErrorPauseRef = useRef(onErrorPause);
+    const shouldSkipPermanentFailureRef = useRef(shouldSkipPermanentFailure);
     const onEnded1Ref = useRef(onEndedPlayer1);
     const onEnded2Ref = useRef(onEndedPlayer2);
     const loop1Ref = useRef(loopPlayer1);
@@ -242,7 +253,10 @@ export const WebPlayerEngine = (props: WebPlayerEngineProps) => {
     playerNumRef.current = playerNum;
     isTransitioningRef.current = isTransitioning;
     playerStatusRef.current = playerStatus;
+    src1Ref.current = src1;
+    src2Ref.current = src2;
     onErrorPauseRef.current = onErrorPause;
+    shouldSkipPermanentFailureRef.current = shouldSkipPermanentFailure;
     onEnded1Ref.current = onEndedPlayer1;
     onEnded2Ref.current = onEndedPlayer2;
     loop1Ref.current = loopPlayer1;
@@ -424,12 +438,15 @@ export const WebPlayerEngine = (props: WebPlayerEngineProps) => {
     const handlePermanentFailure = useCallback(
         (
             deckNum: 1 | 2,
-            probeResult: { playabilityStatus?: string; reason?: string; status: number },
+            probeResult: PermanentStreamFailure,
             contextMeta?: { code?: number; label?: string; retryCount?: number },
         ) => {
             const isLoop = deckNum === 1 ? loop1Ref.current : loop2Ref.current;
+            const allowSkip = shouldSkipPermanentFailureRef.current
+                ? shouldSkipPermanentFailureRef.current(probeResult)
+                : true;
             pauseBothPlayers();
-            if (!isLoop && consecutivePermanentFailuresRef.current < 3) {
+            if (allowSkip && !isLoop && consecutivePermanentFailuresRef.current < 3) {
                 consecutivePermanentFailuresRef.current += 1;
                 logger.warn('Playback source unavailable, skipping track', {
                     deckNum,
@@ -448,7 +465,7 @@ export const WebPlayerEngine = (props: WebPlayerEngineProps) => {
                 ...contextMeta,
                 ...probeResult,
             });
-            onErrorPauseRef.current();
+            onErrorPauseRef.current(probeResult);
         },
         [pauseBothPlayers],
     );
@@ -679,9 +696,16 @@ export const WebPlayerEngine = (props: WebPlayerEngineProps) => {
 
         void (async () => {
             const permanentFailure = await probePermanentStreamFailure(activeSrc);
+            const currentDeckSrc =
+                activeDeck === 1
+                    ? (deckRef.current?.getInternalPlayer() as HTMLAudioElement | undefined)
+                          ?.currentSrc || src1Ref.current
+                    : (deckRef.current?.getInternalPlayer() as HTMLAudioElement | undefined)
+                          ?.currentSrc || src2Ref.current;
             if (
                 playerStatusRef.current !== PlayerStatus.PLAYING ||
-                playerNumRef.current !== activeDeck
+                playerNumRef.current !== activeDeck ||
+                currentDeckSrc !== activeSrc
             ) {
                 return;
             }
@@ -701,7 +725,9 @@ export const WebPlayerEngine = (props: WebPlayerEngineProps) => {
                     progressRef,
                     () =>
                         playerStatusRef.current === PlayerStatus.PLAYING &&
-                        playerNumRef.current === activeDeck,
+                        playerNumRef.current === activeDeck &&
+                        (internal.currentSrc ||
+                            (activeDeck === 1 ? src1Ref.current : src2Ref.current)) === activeSrc,
                 );
             }
         })();

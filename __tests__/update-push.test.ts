@@ -23,6 +23,7 @@ vi.mock('/@/renderer/utils/logger', () => ({
 import {
     closeWebSocketSafely,
     isNewerBetaVersion,
+    isUpdateCheckDue,
     resolveUpdateWsChannel,
     shouldHandleReleasePush,
     toUpdateWsUrl,
@@ -88,5 +89,16 @@ describe('update push helpers', () => {
             readyState: 1,
         });
         expect(openClose).toHaveBeenCalledTimes(1);
+    });
+
+    it('detects when the 6-hour fallback update check is overdue after sleep', () => {
+        const sixHoursMs = 6 * 60 * 60 * 1000;
+        const t0 = 1_700_000_000_000;
+
+        expect(isUpdateCheckDue(t0, sixHoursMs, t0)).toBe(false);
+        expect(isUpdateCheckDue(t0, sixHoursMs, t0 + sixHoursMs - 1)).toBe(false);
+        expect(isUpdateCheckDue(t0, sixHoursMs, t0 + sixHoursMs)).toBe(true);
+        expect(isUpdateCheckDue(t0, sixHoursMs, t0 + sixHoursMs + 60_000)).toBe(true);
+        expect(isUpdateCheckDue(0, sixHoursMs, t0)).toBe(true);
     });
 });

@@ -392,7 +392,12 @@ export function createAnalyticsClient(deps: AnalyticsClientDeps) {
 
     const sendPing = async (
         event: AnalyticsPingEvent,
-        options: { force?: boolean; immediate?: boolean; timeoutMs?: number } = {},
+        options: {
+            force?: boolean;
+            immediate?: boolean;
+            skipIfJustRegistered?: boolean;
+            timeoutMs?: number;
+        } = {},
     ): Promise<void> => {
         if (!isEnabled() || isSuspended) {
             return;
@@ -438,11 +443,12 @@ export function createAnalyticsClient(deps: AnalyticsClientDeps) {
                 return;
             }
             if (
+                (!options.force || options.skipIfJustRegistered) &&
                 event === 'launch' &&
                 !playingState &&
                 lastSent &&
                 lastSent.nickname === nickname &&
-                nowMs - lastSent.sentAt < 2_000
+                getNow() - lastSent.sentAt < 2_000
             ) {
                 return;
             }
@@ -597,7 +603,10 @@ export function createAnalyticsClient(deps: AnalyticsClientDeps) {
         recordSuccess();
         syncHeartbeatTimer();
         if (!isSuspended) {
-            await sendPing(isPlaying ? 'playback' : 'launch', { force: true });
+            await sendPing(isPlaying ? 'playback' : 'launch', {
+                force: true,
+                skipIfJustRegistered: true,
+            });
         }
         return true;
     };
@@ -672,14 +681,14 @@ export function createAnalyticsClient(deps: AnalyticsClientDeps) {
         }
     };
 
-    const stop = () => {
+    const stop = async (): Promise<void> => {
         clearTimers();
         if (!isEnabled() || !getStoredToken()) {
             return;
         }
         if (isPlaying) {
             isPlaying = false;
-            void sendPing('stop', { force: true, immediate: true, timeoutMs: QUIT_TIMEOUT_MS });
+            await sendPing('stop', { force: true, immediate: true, timeoutMs: QUIT_TIMEOUT_MS });
         }
     };
 

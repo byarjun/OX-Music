@@ -140,6 +140,7 @@ const updaterController = createUpdaterController({
     },
     onInstallAborted: () => {
         isInstallingUpdate = false;
+        forceQuit = false;
     },
 });
 
@@ -193,10 +194,23 @@ let currentRepeatMode: PlayerRepeat = PlayerRepeat.NONE;
 let currentSidebarCollapsed = false;
 let currentShuffleEnabled = false;
 
-app.on('before-quit', () => {
+let isWaitingForQuitAnalytics = false;
+app.on('before-quit', (event) => {
     forceQuit = true;
     resetSharedOrchestrator();
-    stopAnalytics();
+    if (!isWaitingForQuitAnalytics) {
+        isWaitingForQuitAnalytics = true;
+        event.preventDefault();
+        stopBackendServer().catch(() => {});
+        Promise.race([
+            Promise.resolve(stopAnalytics()).catch(() => {}),
+            new Promise((resolve) => setTimeout(resolve, 1500)),
+        ]).finally(() => {
+            log.info('App quitting', { reason: exitFromTray ? 'tray' : 'before-quit' });
+            app.quit();
+        });
+        return;
+    }
     stopBackendServer().catch(() => {});
     log.info('App quitting', { reason: exitFromTray ? 'tray' : 'before-quit' });
 });
@@ -425,6 +439,17 @@ const resolveUniqueDownloadPath = (directory: string, rawFilename: string): stri
     return candidate;
 };
 
+const sendToMainWindow = (channel: string, payload?: unknown) => {
+    const win = getMainWindow();
+    if (win && !win.isDestroyed() && !win.webContents.isDestroyed()) {
+        if (payload !== undefined) {
+            win.webContents.send(channel, payload);
+        } else {
+            win.webContents.send(channel);
+        }
+    }
+};
+
 export const sendToastToRenderer = ({
     message,
     type,
@@ -432,7 +457,7 @@ export const sendToastToRenderer = ({
     message: string;
     type: 'error' | 'info' | 'success' | 'warning';
 }) => {
-    getMainWindow()?.webContents.send('toast-from-main', {
+    sendToMainWindow('toast-from-main', {
         message,
         type,
     });
@@ -446,17 +471,17 @@ const createWinThumbarButtons = () => {
     if (!cachedWinThumbarButtons) {
         cachedWinThumbarButtons = [
             {
-                click: () => getMainWindow()?.webContents.send('renderer-player-previous'),
+                click: () => sendToMainWindow('renderer-player-previous'),
                 icon: nativeImage.createFromPath(getAssetPath('skip-previous.png')),
                 tooltip: 'Previous Track',
             },
             {
-                click: () => getMainWindow()?.webContents.send('renderer-player-play-pause'),
+                click: () => sendToMainWindow('renderer-player-play-pause'),
                 icon: nativeImage.createFromPath(getAssetPath('play-circle.png')),
                 tooltip: 'Play/Pause',
             },
             {
-                click: () => getMainWindow()?.webContents.send('renderer-player-next'),
+                click: () => sendToMainWindow('renderer-player-next'),
                 icon: nativeImage.createFromPath(getAssetPath('skip-next.png')),
                 tooltip: 'Next Track',
             },
@@ -485,25 +510,25 @@ const createTray = () => {
     const contextMenu = Menu.buildFromTemplate([
         {
             click: () => {
-                getMainWindow()?.webContents.send('renderer-player-play-pause');
+                sendToMainWindow('renderer-player-play-pause');
             },
             label: 'Play/Pause',
         },
         {
             click: () => {
-                getMainWindow()?.webContents.send('renderer-player-next');
+                sendToMainWindow('renderer-player-next');
             },
             label: 'Next Track',
         },
         {
             click: () => {
-                getMainWindow()?.webContents.send('renderer-player-previous');
+                sendToMainWindow('renderer-player-previous');
             },
             label: 'Previous Track',
         },
         {
             click: () => {
-                getMainWindow()?.webContents.send('renderer-player-stop');
+                sendToMainWindow('renderer-player-stop');
             },
             label: 'Stop',
         },
@@ -1010,7 +1035,9 @@ async function createWindow(first = true): Promise<void> {
                     syncWindowZoom(win);
                 });
                 scheduleDisplayScaleSync();
-                win.webContents.send('window-external-exit-fullscreen');
+                if (!win.webContents.isDestroyed()) {
+                    win.webContents.send('window-external-exit-fullscreen');
+                }
             }, 160);
             return;
         }
@@ -1077,6 +1104,16 @@ async function createWindow(first = true): Promise<void> {
         ipcMain.removeHandler('window-is-fullscreen');
         ipcMain.removeHandler('window-set-fullscreen-sync');
         ipcMain.removeAllListeners('window-set-fullscreen');
+        ipcMain.removeAllListeners('window-dev-tools');
+        ipcMain.removeAllListeners('window-maximize');
+        ipcMain.removeAllListeners('window-unmaximize');
+        ipcMain.removeAllListeners('window-minimize');
+        ipcMain.removeAllListeners('window-close');
+        ipcMain.removeAllListeners('window-quit');
+        ipcMain.removeAllListeners('app-restart');
+        ipcMain.removeAllListeners('global-media-keys-enable');
+        ipcMain.removeAllListeners('global-media-keys-disable');
+        ipcMain.removeAllListeners('download-url');
         autoFullScreenFromRenderer = false;
         wasMaximizedBeforeAutoFs = false;
         preAutoFsBounds = null;
@@ -1410,11 +1447,12 @@ ipcMain.on('set-global-shortcuts', (_event, rawData: unknown) => {
     }
 });
 
-ipcMain.handle('power-save-blocker-start', (_event, { full }: { full: boolean }) => {
+ipcMain.handle('power-save-blocker-start', (_event, options?: { full?: boolean }) => {
     if (powerSaveBlockerId !== null) {
         return powerSaveBlockerId;
     }
 
+    const full = Boolean(options?.full);
     powerSaveBlockerId = powerSaveBlocker.start(
         full ? 'prevent-display-sleep' : 'prevent-app-suspension',
     );

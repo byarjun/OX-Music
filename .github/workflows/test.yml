@@ -14,7 +14,7 @@ jobs:
               uses: pnpm/action-setup@v4
 
             - name: Install dependencies
-              run: pnpm install
+              run: pnpm install --frozen-lockfile
 
             - name: Lint Files
               run: pnpm run lint
@@ -35,7 +35,7 @@ jobs:
               uses: pnpm/action-setup@v4
 
             - name: Install dependencies
-              run: pnpm install
+              run: pnpm install --frozen-lockfile
 
             - name: Lint PR commits
               if: github.event_name == 'pull_request'

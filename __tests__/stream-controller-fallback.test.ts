@@ -51,6 +51,7 @@ describe('StreamController Innertube client fallback and playability errors', ()
         streamInfoCache.delete('stream_info:vidSingleResume1');
         streamInfoCache.delete('stream_info:vidRotate403');
         streamInfoCache.delete('stream_info:vidAll403');
+        streamInfoCache.delete('stream_info:vidBotGate1');
         streamInfoCache.delete('stream_info:vidDownload1');
         streamInfoCache.delete('stream_info:vidHead1');
         streamInfoCache.delete('stream_info:2h8M185Yoeo');
@@ -724,5 +725,28 @@ describe('StreamController Innertube client fallback and playability errors', ()
         expect(playerSpy).toHaveBeenCalledTimes(3);
         expect(res.statusCodeSent).toBe(403);
         expect(streamInfoCache.get('stream_info:vidAll403')).toBeNull();
+    });
+
+    it('does not cache transient YouTube bot-gate rejections', async () => {
+        vi.spyOn(innertubeService, 'player').mockResolvedValue({
+            playabilityStatus: {
+                reason: 'Sign in to confirm you’re not a bot',
+                status: 'UNPLAYABLE',
+            },
+            videoDetails: { lengthSeconds: '180', title: 'Track' },
+        });
+
+        const req = {
+            headers: {},
+            on: vi.fn(),
+            params: { id: 'vidBotGate1' },
+            query: {},
+        } as unknown as Request;
+        const res = createMockRes();
+
+        await StreamController.proxyStream(req, res);
+
+        expect(res.statusCodeSent).toBe(404);
+        expect(streamInfoCache.get('stream_info:vidBotGate1')).toBeNull();
     });
 });

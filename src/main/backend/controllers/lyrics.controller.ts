@@ -143,8 +143,10 @@ export class LyricsController {
                 trackKey?: string;
             };
             const target = body.trackKey || body.query;
-            if (!target || typeof body.offsetMs !== 'number') {
-                res.status(400).json({ error: 'Missing trackKey/query or numeric offsetMs' });
+            if (!target || typeof body.offsetMs !== 'number' || !Number.isFinite(body.offsetMs)) {
+                res.status(400).json({
+                    error: 'Missing trackKey/query or finite numeric offsetMs',
+                });
                 return;
             }
             const orch = getSharedOrchestrator();

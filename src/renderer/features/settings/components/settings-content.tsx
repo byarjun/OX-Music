@@ -3,9 +3,11 @@ import clsx from 'clsx';
 import isElectron from 'is-electron';
 import { useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useNavigate } from 'react-router';
 
 import styles from './settings-content.module.css';
 
+import { useRadioStore } from '/@/renderer/features/radio/hooks/use-radio-player';
 import { AboutSettingsCard } from '/@/renderer/features/settings/components/about-settings-card';
 import { DisplaySettingsCard } from '/@/renderer/features/settings/components/display-settings-card';
 import { ThemeSettings } from '/@/renderer/features/settings/components/general/theme-settings';
@@ -19,8 +21,19 @@ import { CacheSettings } from '/@/renderer/features/settings/components/window/c
 import { UpdateSettings } from '/@/renderer/features/settings/components/window/update-settings';
 import { WindowSettings } from '/@/renderer/features/settings/components/window/window-settings';
 import { useSettingSearchStore } from '/@/renderer/features/settings/store/search.store';
-import { openSystemMonitorModal } from '/@/renderer/features/system-monitor/components/system-monitor-modal';
-import { useLatestVersion } from '/@/renderer/store';
+import { AppRoute } from '/@/renderer/router/routes';
+import {
+    useAppStore,
+    useFullScreenPlayerStore,
+    useLatestVersion,
+    usePlayerStoreBase,
+} from '/@/renderer/store';
+import {
+    FIRST_PLAY_STORAGE_KEY,
+    HOME_LANGUAGE_STORAGE_KEY,
+    useOnboardingStore,
+} from '/@/renderer/store/onboarding.store';
+import { useProfileStore } from '/@/renderer/store/profile.store';
 import {
     usePlayerbarLiquidGlass,
     useSettingsStore,
@@ -236,13 +249,6 @@ function buildSearchIndex(): SearchIndexEntry[] {
         ...(desktop
             ? [
                   {
-                      description: 'Inspect cache sizes, memory usage, and runtime status.',
-                      keywords: 'system monitor memory cpu cache diagnostics status',
-                      tab: 'system' as const,
-                      tabLabel: 'System',
-                      title: 'System Monitor',
-                  },
-                  {
                       description:
                           'Enable tray icon, minimize to tray, exit to tray, and start minimized.',
                       keywords: 'tray minimize exit start minimized window close background',
@@ -277,6 +283,19 @@ function buildSearchIndex(): SearchIndexEntry[] {
             tabLabel: 'System',
             title: 'Cache',
         },
+        ...(import.meta.env.DEV
+            ? [
+                  {
+                      description:
+                          'Reset onboarding, clear active playback, and test the app as a brand-new user.',
+                      keywords:
+                          'dummy new user test onboarding walkthrough reset welcome first run',
+                      tab: 'system' as const,
+                      tabLabel: 'System',
+                      title: 'Test New User',
+                  },
+              ]
+            : []),
         ...(desktop
             ? [
                   {
@@ -318,6 +337,7 @@ function normalizeTabId(rawTab?: string): SettingsCategoryId {
 
 export const SettingsContent = ({ onClose }: SettingsContentProps) => {
     const { t } = useTranslation();
+    const navigate = useNavigate();
     const rawTab = useSettingsStore((state) => state.tab);
     const { reset, setSettings } = useSettingsStoreActions();
     const { search, setSearch } = useSettingSearchStore();
@@ -363,6 +383,30 @@ export const SettingsContent = ({ onClose }: SettingsContentProps) => {
     const handleResetToDefault = () => {
         reset();
         closeAllModals();
+    };
+
+    const handleTestNewUser = () => {
+        useRadioStore.getState().actions.clear();
+        const playerState = usePlayerStoreBase.getState();
+        playerState.mediaStop({ reset: true });
+        playerState.clearQueue();
+        useFullScreenPlayerStore.getState().actions.setStore({
+            expanded: false,
+            videoExpanded: false,
+            visualizerExpanded: false,
+        });
+        useAppStore.getState().actions.setSideBar({ rightExpanded: true });
+        try {
+            localStorage.removeItem(HOME_LANGUAGE_STORAGE_KEY);
+            localStorage.removeItem(FIRST_PLAY_STORAGE_KEY);
+        } catch {
+            // Ignore storage unavailability
+        }
+        useProfileStore.getState().actions.resetProfile();
+        useOnboardingStore.getState().actions.resetOnboarding();
+        closeAllModals();
+        onClose?.();
+        navigate(AppRoute.HOME);
     };
 
     const openResetConfirmModal = () => {
@@ -539,22 +583,22 @@ export const SettingsContent = ({ onClose }: SettingsContentProps) => {
 
                             {activeTab === 'system' && (
                                 <>
-                                    {isElectron() && (
+                                    {import.meta.env.DEV && (
                                         <div className={styles.quickActionsGrid}>
                                             <button
                                                 className={styles.quickActionCard}
-                                                onClick={openSystemMonitorModal}
+                                                onClick={handleTestNewUser}
                                                 type="button"
                                             >
                                                 <span className={styles.quickActionIcon}>
-                                                    <Icon icon="activity" size="sm" />
+                                                    <Icon icon="user" size="sm" />
                                                 </span>
                                                 <span>
                                                     <div className={styles.quickActionTitle}>
-                                                        System Monitor
+                                                        Test New User
                                                     </div>
                                                     <div className={styles.quickActionSub}>
-                                                        Cache, memory, and status
+                                                        Reset walkthrough &amp; player
                                                     </div>
                                                 </span>
                                             </button>

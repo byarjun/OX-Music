@@ -13,7 +13,7 @@ net.setDefaultAutoSelectFamilyAttemptTimeout(3000);
 let serverInstance: null | Server = null;
 
 export const startBackendServer = (port = config.port): Promise<Server> => {
-    return new Promise((resolve) => {
+    return new Promise((resolve, reject) => {
         if (serverInstance) {
             resolve(serverInstance);
             return;
@@ -36,6 +36,7 @@ export const startBackendServer = (port = config.port): Promise<Server> => {
                 resolve(server);
             } else {
                 console.error('[OxBackend] Server error:', err);
+                reject(err);
             }
         });
     });

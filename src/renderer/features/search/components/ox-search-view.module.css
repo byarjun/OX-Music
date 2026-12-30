@@ -12,6 +12,18 @@
     }
 }
 
+@keyframes search-fade-in {
+    from {
+        opacity: 0;
+        transform: translateY(6px);
+    }
+
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
 .container {
     box-sizing: border-box;
     display: flex;
@@ -406,6 +418,7 @@
     background: transparent;
     border-bottom: 1px solid rgb(255 255 255 / 7%);
     transition: background-color 140ms ease;
+    animation: search-fade-in 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
 
     @mixin light {
         border-bottom-color: rgb(0 0 0 / 7%);
@@ -761,6 +774,7 @@
     outline: none;
     background: transparent;
     border: none;
+    animation: search-fade-in 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
 
     &:hover .card-art-dim {
         opacity: 1;
@@ -912,46 +926,57 @@
     white-space: nowrap;
 }
 
-/* Load More & Empty / Loading */
+/* Infinite Scroll Sentinel & Empty / Loading */
 .load-more-row {
     display: flex;
+    align-items: center;
     justify-content: center;
+    min-height: 52px;
     padding-top: 8px;
+    animation: search-fade-in 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-.load-more-button {
+.load-more-retry-button {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    height: 34px;
-    padding: 0 18px;
+    height: 32px;
+    padding: 0 14px;
     font-family: inherit;
-    font-size: 0.84rem;
+    font-size: 0.82rem;
     font-weight: 600;
-    color: var(--theme-colors-foreground, #f5f5f7);
+    color: var(--theme-colors-foreground-muted, #9b9ba8);
     cursor: pointer;
     outline: none;
     background: var(--theme-colors-surface, #1d1d24);
     border: none;
     border-radius: 8px;
-    transition: background-color 140ms ease;
+    transition:
+        background-color 140ms ease,
+        color 140ms ease;
 
     @mixin light {
-        color: #111;
+        color: #555;
         background: #ebebf0;
     }
 
-    &:hover:not(:disabled) {
+    &:hover {
+        color: var(--theme-colors-foreground, #f5f5f7);
         background: rgb(255 255 255 / 13%);
 
         @mixin light {
+            color: #111;
             background: #dedee6;
         }
     }
+}
 
-    &:disabled {
-        cursor: not-allowed;
-        opacity: 0.55;
+@media (prefers-reduced-motion: reduce) {
+    .section,
+    .song-row,
+    .media-card,
+    .load-more-row {
+        animation: none;
     }
 }
 
