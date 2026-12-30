@@ -1,7 +1,7 @@
 import { ipcMain } from 'electron';
 import Player from 'mpris-service';
 
-import { getMainWindow, showMainWindow } from '/@/main/index';
+import { getMainWindow, requestAppQuit, showMainWindow } from '/@/main/index';
 import log from '/@/main/logger';
 import { isValidPlayerRepeat, isValidPlayerStatus } from '/@/main/utils/ipc-validators';
 import { QueueSong } from '/@/shared/types/domain-types';
@@ -19,7 +19,7 @@ const mprisPlayer = Player({
 });
 
 mprisPlayer.on('quit', () => {
-    process.exit();
+    requestAppQuit();
 });
 
 const hasData = (): boolean => {

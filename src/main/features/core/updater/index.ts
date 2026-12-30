@@ -246,7 +246,7 @@ export function createUpdaterController(options: UpdaterControllerOptions) {
         autoDownload: boolean,
     ): UpdaterInstance => {
         autoUpdater.logger = autoUpdaterLogInterface;
-        autoUpdater.autoInstallOnAppQuit = isLinux() || isMacOS();
+        autoUpdater.autoInstallOnAppQuit = shouldAutoInstallOnAppQuit();
         autoUpdater.autoRunAppAfterInstall = true;
         autoUpdater.autoDownload = autoDownload;
 
@@ -275,12 +275,27 @@ export function createUpdaterController(options: UpdaterControllerOptions) {
         autoUpdater.allowDowngrade = false;
         autoUpdater.disableDifferentialDownload = true;
         autoUpdater.autoDownload = false;
-        autoUpdater.autoInstallOnAppQuit = isLinux() || isMacOS();
+        autoUpdater.autoInstallOnAppQuit = shouldAutoInstallOnAppQuit();
         autoUpdater.autoRunAppAfterInstall = true;
         autoUpdater.setFeedURL(BETA_GITHUB_UPDATER_CONFIG);
 
         attachListeners(autoUpdater);
         return autoUpdater;
+    };
+
+    const normalizeStoredReleaseChannel = (): {
+        channel: UpdaterChannel;
+        provider: AppUpdateProvider;
+    } => {
+        const storedChannel = store.get('release_channel');
+        if (!storedChannel || storedChannel === 'beta') {
+            const defaultChannel: UpdaterChannel = currentVersion.includes('-alpha')
+                ? 'alpha'
+                : 'latest';
+            store.set('release_channel', defaultChannel);
+        }
+
+        return resolveUpdaterChannel(currentVersion, store.get('release_channel'));
     };
 
     const ensureConfiguredUpdater = (): UpdaterInstance => {
@@ -290,15 +305,7 @@ export function createUpdaterController(options: UpdaterControllerOptions) {
             return activeUpdater;
         }
 
-        const storedChannel = store.get('release_channel');
-        if (!storedChannel || storedChannel === 'beta') {
-            const defaultChannel: UpdaterChannel = currentVersion.includes('-alpha')
-                ? 'alpha'
-                : 'latest';
-            store.set('release_channel', defaultChannel);
-        }
-
-        const resolved = resolveUpdaterChannel(currentVersion, store.get('release_channel'));
+        const resolved = normalizeStoredReleaseChannel();
         state.provider = resolved.provider;
 
         if (resolved.channel === 'alpha') {
@@ -680,7 +687,8 @@ export function createUpdaterController(options: UpdaterControllerOptions) {
             return;
         }
 
-        const resolved = resolveUpdaterChannel(currentVersion, store.get('release_channel'));
+        const resolved = normalizeStoredReleaseChannel();
+        state.provider = resolved.provider;
         log.info('Effective update channel:', resolved.channel);
 
         if (resolved.channel === 'alpha') {
@@ -720,19 +728,16 @@ export function createUpdaterController(options: UpdaterControllerOptions) {
         }
     };
 
+    let ipcHandlersRegistered = false;
     const registerIpcHandlers = () => {
-        if (!ipcMain.eventNames().includes('app-check-for-updates')) {
-            ipcMain.handle('app-check-for-updates', () => checkForUpdates());
+        if (ipcHandlersRegistered) {
+            return;
         }
-        if (!ipcMain.eventNames().includes('app-download-update')) {
-            ipcMain.handle('app-download-update', () => downloadUpdate());
-        }
-        if (!ipcMain.eventNames().includes('app-install-update')) {
-            ipcMain.handle('app-install-update', () => installUpdate());
-        }
-        if (!ipcMain.eventNames().includes('app-get-update-state')) {
-            ipcMain.handle('app-get-update-state', () => state);
-        }
+        ipcHandlersRegistered = true;
+        ipcMain.handle('app-check-for-updates', () => checkForUpdates());
+        ipcMain.handle('app-download-update', () => downloadUpdate());
+        ipcMain.handle('app-install-update', () => installUpdate());
+        ipcMain.handle('app-get-update-state', () => state);
     };
 
     return {
@@ -766,6 +771,11 @@ export function resolveUpdaterChannel(
     }
 
     return { channel: 'latest', provider: 'github' };
+}
+
+export function shouldAutoInstallOnAppQuit(): boolean {
+    // Linux .deb installs must use the explicit Polkit flow instead of DebUpdater.doInstall() on quit.
+    return (isLinux() && !isLinuxDebInstall()) || isMacOS();
 }
 
 function formatUpdaterError(err: unknown): string {

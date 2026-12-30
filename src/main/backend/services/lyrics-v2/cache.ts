@@ -7,6 +7,10 @@ import type { HealthPersistence } from './health';
 import type { Candidate, LyricsLogger, SyncLevel } from './types';
 
 import {
+    normalizeLyricsOffsetMs,
+    toSafeLyricsOffsetMs,
+} from '../../../../shared/utils/lyrics-offset';
+import {
     calibrateLyricsSyncLevel,
     hasUsableLyrics,
     stripCandidateLeadingMetadata,
@@ -276,7 +280,7 @@ export class LyricsCache implements HealthPersistence {
                 | { offset_ms: number; preferred_provider: null | string; track_key: string };
             if (row) {
                 const prefs: TrackPrefs = {
-                    offsetMs: Number(row.offset_ms) || 0,
+                    offsetMs: toSafeLyricsOffsetMs(row.offset_ms, 0),
                     preferredProvider: row.preferred_provider ?? null,
                     trackKey: row.track_key,
                 };
@@ -622,7 +626,13 @@ export class LyricsCache implements HealthPersistence {
     }
 
     public setOffsetMs(trackKey: string, offsetMs: number): void {
-        const cleanOffset = Math.round(Number(offsetMs) || 0);
+        if (typeof offsetMs !== 'number') {
+            return;
+        }
+        const cleanOffset = normalizeLyricsOffsetMs(offsetMs);
+        if (cleanOffset === null) {
+            return;
+        }
         const cur = this.getPrefs(trackKey);
         const updated: TrackPrefs = {
             offsetMs: cleanOffset,

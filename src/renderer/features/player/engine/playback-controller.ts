@@ -93,6 +93,7 @@ export interface PlaybackStoreAdapter {
     getSnapshot: () => PlaybackStoreSnapshot;
     playIndex: (index: number) => void;
     playNewlyAppended?: (prevQueueLength: number) => void;
+    playNextInOrder?: () => void;
     setContinuation: (
         expectedGeneration: number,
         continuation: null | string,
@@ -786,7 +787,11 @@ export const createPlaybackController = (deps: {
             }
 
             if (snapBefore.remainingInOrder > 0) {
-                store.playIndex(snapBefore.currentIndex + 1);
+                if (store.playNextInOrder) {
+                    store.playNextInOrder();
+                } else {
+                    store.playIndex(snapBefore.currentIndex + 1);
+                }
                 return true;
             }
 
@@ -817,7 +822,11 @@ export const createPlaybackController = (deps: {
             }
 
             if (snapAfter.remainingInOrder > 0) {
-                store.playIndex(snapAfter.currentIndex + 1);
+                if (store.playNextInOrder) {
+                    store.playNextInOrder();
+                } else {
+                    store.playIndex(snapAfter.currentIndex + 1);
+                }
                 return true;
             }
 
@@ -919,6 +928,14 @@ export const createZustandPlaybackStoreAdapter = (): PlaybackStoreAdapter => ({
         const targetQueueIndex = isShuffleEnabled(state)
             ? mapShuffledToQueueIndex(prevQueueLength, state.queue.shuffled)
             : prevQueueLength;
+        state.mediaPlayByIndex(targetQueueIndex);
+    },
+    playNextInOrder: () => {
+        const state = usePlayerStoreBase.getState();
+        const nextOrderIndex = state.player.index + 1;
+        const targetQueueIndex = isShuffleEnabled(state)
+            ? mapShuffledToQueueIndex(nextOrderIndex, state.queue.shuffled)
+            : nextOrderIndex;
         state.mediaPlayByIndex(targetQueueIndex);
     },
     setContinuation: (expectedGeneration, continuation, seedSongId) => {

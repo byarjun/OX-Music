@@ -42,17 +42,39 @@ export const startBackendServer = (port = config.port): Promise<Server> => {
     });
 };
 
-export const stopBackendServer = (): Promise<void> => {
+export const stopBackendServer = (timeoutMs = 1000): Promise<void> => {
     return new Promise((resolve) => {
         if (!serverInstance) {
             resolve();
             return;
         }
 
-        serverInstance.close(() => {
+        const server = serverInstance;
+        serverInstance = null;
+        let settled = false;
+        const finish = () => {
+            if (settled) {
+                return;
+            }
+            settled = true;
+            if (timer) {
+                clearTimeout(timer);
+                timer = null;
+            }
             console.log('[OxBackend] Server stopped.');
-            serverInstance = null;
             resolve();
+        };
+
+        let timer: null | ReturnType<typeof setTimeout> = setTimeout(() => {
+            finish();
+        }, timeoutMs);
+        timer.unref?.();
+
+        server.close(() => {
+            finish();
         });
+        // Close paused/long-lived audio stream sockets (requestTimeout = 0) so shutdown never hangs.
+        server.closeIdleConnections?.();
+        server.closeAllConnections?.();
     });
 };

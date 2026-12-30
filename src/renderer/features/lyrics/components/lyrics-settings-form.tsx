@@ -1,6 +1,8 @@
 import isElectron from 'is-electron';
 import { useTranslation } from 'react-i18next';
 
+import { normalizeLyricsOffsetMs } from '../../../../shared/utils/lyrics-offset';
+
 import { languages } from '/@/i18n/i18n';
 import {
     COMPACT_SIDEBAR_DEFAULT_FONT_SIZE,
@@ -365,8 +367,8 @@ export const LyricsSettingsForm = ({ settingsKey }: LyricsSettingsFormProps) => 
                 <NumberInput
                     defaultValue={lyricsSettings.delayMs}
                     onBlur={(e) => {
-                        const value = Number(e.currentTarget.value);
-                        if (Number.isFinite(value)) {
+                        const value = normalizeLyricsOffsetMs(e.currentTarget.value);
+                        if (value !== null) {
                             updateLyricsSetting({ delayMs: value });
                         }
                     }}

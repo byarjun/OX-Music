@@ -540,4 +540,201 @@ describe('OX Music Analytics desktop client', () => {
         await vi.advanceTimersByTimeAsync(5_000);
         expect(pingBodies[2]?.deviceKey).toBeUndefined();
     });
+
+    it('flushes a stop ping when quitting immediately after pausing inside the debounce window', async () => {
+        const store = createMemoryStore({
+            [ANALYTICS_STORE_KEYS.deviceToken]: 's'.repeat(64),
+            [ANALYTICS_STORE_KEYS.enabled]: true,
+            [ANALYTICS_STORE_KEYS.installId]: '00000000-0000-4000-8000-000000000099',
+        });
+        const events: Array<{ event?: string; isPlaying?: boolean }> = [];
+        const fetchMock = vi.fn(async (_url: string | URL, init?: RequestInit) => {
+            events.push(
+                JSON.parse(String(init?.body || '{}')) as { event?: string; isPlaying?: boolean },
+            );
+            return new Response(null, { status: 204 });
+        });
+        const client = createAnalyticsClient({
+            appVersion: '1.0.5',
+            baseUrl: 'https://analytics.example.com',
+            fetchImpl: fetchMock as unknown as typeof fetch,
+            osInfo: () => ({ os: 'Linux', osVersion: 'Ubuntu 26.10' }),
+            store,
+        });
+
+        client.setPlaying(true);
+        await vi.advanceTimersByTimeAsync(5_000);
+        expect(events).toHaveLength(1);
+        expect(events[0]).toMatchObject({ event: 'playback', isPlaying: true });
+
+        // Pause and quit before the 5s playback debounce expires
+        client.setPlaying(false);
+        await vi.advanceTimersByTimeAsync(1_000);
+        await client.stop();
+
+        expect(events).toHaveLength(2);
+        expect(events[1]).toMatchObject({ event: 'stop', isPlaying: false });
+    });
+
+    it('checkAccess wakes stuck suspend state, bypasses in-flight ping, and emits authoritative state', async () => {
+        const store = createMemoryStore({
+            [ANALYTICS_STORE_KEYS.accessDisabled]: true,
+            [ANALYTICS_STORE_KEYS.deviceToken]: 'a'.repeat(64),
+            [ANALYTICS_STORE_KEYS.enabled]: true,
+            [ANALYTICS_STORE_KEYS.installId]: '00000000-0000-4000-8000-000000000123',
+            [ANALYTICS_STORE_KEYS.publicHandle]: 'ox-12345678',
+        });
+        const accessEvents: Array<{ accessDisabled: boolean; publicHandle: null | string }> = [];
+        let callCount = 0;
+        let resolveFirstPing!: (res: Response) => void;
+        let returnDisabled = false;
+
+        const fetchMock = vi.fn(() => {
+            callCount += 1;
+            if (callCount === 1) {
+                return new Promise<Response>((resolve) => {
+                    resolveFirstPing = resolve;
+                });
+            }
+            return Promise.resolve(
+                new Response(null, {
+                    headers: {
+                        'x-access-disabled': returnDisabled ? '1' : '0',
+                        'x-public-handle': 'ox-12345678',
+                    },
+                    status: 204,
+                }),
+            );
+        });
+
+        const client = createAnalyticsClient({
+            appVersion: '1.0.5',
+            baseUrl: 'https://analytics.example.com',
+            fetchImpl: fetchMock as unknown as typeof fetch,
+            onAccessChange: (state) => {
+                accessEvents.push(state);
+            },
+            osInfo: () => ({ os: 'Linux', osVersion: 'Ubuntu 26.10' }),
+            store,
+        });
+
+        // Simulate OS suspend followed by missed resume event
+        client.onSuspend();
+
+        // Trigger a non-immediate playback ping after waking briefly, leaving it in flight
+        client.onResume();
+        client.setPlaying(true);
+        await vi.advanceTimersByTimeAsync(5_000);
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+
+        // Suspend again (missed resume) and click "Check again" while the first ping is still hanging
+        client.onSuspend();
+        returnDisabled = false;
+        const result = await client.checkAccess();
+
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+        expect(result).toEqual({ accessDisabled: false, publicHandle: 'ox-12345678' });
+        expect(accessEvents.at(-1)).toEqual({
+            accessDisabled: false,
+            publicHandle: 'ox-12345678',
+        });
+
+        // Even when the server agrees with the stored value (no change in main store),
+        // checkAccess still emits so optimistic WebSocket push drift reconciles.
+        const countBefore = accessEvents.length;
+        returnDisabled = false;
+        const reconciled = await client.checkAccess();
+        expect(reconciled).toEqual({ accessDisabled: false, publicHandle: 'ox-12345678' });
+        expect(accessEvents.length).toBe(countBefore + 1);
+        expect(accessEvents.at(-1)).toEqual({
+            accessDisabled: false,
+            publicHandle: 'ox-12345678',
+        });
+
+        // Resolve the earlier hanging ping cleanly
+        resolveFirstPing(new Response(null, { status: 204 }));
+        await Promise.resolve();
+    });
+
+    it('ignores a late stale ping response after a newer checkAccess() updates access state', async () => {
+        const store = createMemoryStore({
+            [ANALYTICS_STORE_KEYS.accessDisabled]: true,
+            [ANALYTICS_STORE_KEYS.deviceToken]: 'b'.repeat(64),
+            [ANALYTICS_STORE_KEYS.enabled]: true,
+            [ANALYTICS_STORE_KEYS.installId]: '00000000-0000-4000-8000-000000000456',
+            [ANALYTICS_STORE_KEYS.publicHandle]: 'ox-11112222',
+        });
+        const accessEvents: Array<{ accessDisabled: boolean; publicHandle: null | string }> = [];
+        let callCount = 0;
+        let resolveStalePing!: (res: Response) => void;
+
+        const fetchMock = vi.fn(() => {
+            callCount += 1;
+            if (callCount === 1) {
+                // Old ping starts first and hangs until after checkAccess() finishes
+                return new Promise<Response>((resolve) => {
+                    resolveStalePing = resolve;
+                });
+            }
+            // Newer forced checkAccess() returns authoritative re-enabled state
+            return Promise.resolve(
+                new Response(null, {
+                    headers: {
+                        'x-access-disabled': '0',
+                        'x-public-handle': 'ox-11112222',
+                    },
+                    status: 204,
+                }),
+            );
+        });
+
+        const client = createAnalyticsClient({
+            appVersion: '1.0.5',
+            baseUrl: 'https://analytics.example.com',
+            fetchImpl: fetchMock as unknown as typeof fetch,
+            onAccessChange: (state) => {
+                accessEvents.push(state);
+            },
+            osInfo: () => ({ os: 'Linux', osVersion: 'Ubuntu 26.10' }),
+            store,
+        });
+
+        // 1. Old ping starts and stays in flight
+        client.setPlaying(true);
+        await vi.advanceTimersByTimeAsync(5_000);
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+
+        // 2. Forced Check Again completes with authoritative accessDisabled: false
+        const fresh = await client.checkAccess();
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+        expect(fresh).toEqual({ accessDisabled: false, publicHandle: 'ox-11112222' });
+        expect(client.getAccessState()).toEqual({
+            accessDisabled: false,
+            publicHandle: 'ox-11112222',
+        });
+
+        const eventsAfterCheck = accessEvents.length;
+
+        // 3. Old ping finally completes late with stale accessDisabled: 1 and stale handle
+        resolveStalePing(
+            new Response(null, {
+                headers: {
+                    'x-access-disabled': '1',
+                    'x-public-handle': 'ox-99998888',
+                },
+                status: 204,
+            }),
+        );
+        await Promise.resolve();
+        await Promise.resolve();
+
+        // Newer authoritative state must NOT be overwritten
+        expect(client.getAccessState()).toEqual({
+            accessDisabled: false,
+            publicHandle: 'ox-11112222',
+        });
+        expect(store.get(ANALYTICS_STORE_KEYS.accessDisabled)).toBe(false);
+        expect(store.get(ANALYTICS_STORE_KEYS.publicHandle)).toBe('ox-11112222');
+        expect(accessEvents.length).toBe(eventsAfterCheck);
+    });
 });

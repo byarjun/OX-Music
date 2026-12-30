@@ -9,6 +9,7 @@ import {
     LyricSource,
     Song,
 } from '../../../../shared/types/domain-types';
+import { normalizeLyricsOffsetMs } from '../../../../shared/utils/lyrics-offset';
 import {
     ExportLyricsFormat,
     formatLyricsStatePayload,
@@ -448,9 +449,21 @@ ipcMain.handle(
     'lyrics-v2:setOffset',
     async (_event, params: { offsetMs: number; queryOrKey: string | TrackQuery }) => {
         try {
+            const target =
+                (typeof params?.queryOrKey === 'string' && params.queryOrKey.trim()) ||
+                (params?.queryOrKey && typeof params.queryOrKey === 'object'
+                    ? params.queryOrKey
+                    : null);
+            const cleanOffset =
+                typeof params?.offsetMs === 'number'
+                    ? normalizeLyricsOffsetMs(params.offsetMs)
+                    : null;
+            if (!target || cleanOffset === null) {
+                return { error: 'Invalid queryOrKey or finite numeric offsetMs', ok: false };
+            }
             const orch = getLyricsEngine();
-            orch.setOffsetMs(params.queryOrKey, params.offsetMs);
-            return { offsetMs: Math.round(params.offsetMs), ok: true };
+            orch.setOffsetMs(target, cleanOffset);
+            return { offsetMs: cleanOffset, ok: true };
         } catch (err) {
             log.error('Error in lyrics-v2:setOffset:', err);
             return { ok: false };

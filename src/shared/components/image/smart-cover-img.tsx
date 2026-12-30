@@ -2,6 +2,7 @@ import type { ImgHTMLAttributes } from 'react';
 
 import { useEffect, useState } from 'react';
 
+import { refreshLocalBackendToken } from '/@/shared/utils/local-backend-url';
 import { useSmartCoverUrl } from '/@/shared/utils/smart-cover-crop';
 
 interface SmartCoverImgProps extends Omit<ImgHTMLAttributes<HTMLImageElement>, 'src'> {
@@ -20,7 +21,8 @@ export function SmartCoverImg({
     style,
     ...props
 }: SmartCoverImgProps) {
-    const resolvedSrc = useSmartCoverUrl(src);
+    const tokenizedSrc = src ? refreshLocalBackendToken(src) : src;
+    const resolvedSrc = useSmartCoverUrl(tokenizedSrc);
     const [failedSrc, setFailedSrc] = useState<string>('');
 
     useEffect(() => {

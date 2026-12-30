@@ -52,6 +52,38 @@ const PLAY_PAUSE_FADE_DURATION = 300;
 const PLAY_PAUSE_FADE_INTERVAL = 10;
 const GAPLESS_TAIL_FADE_SEC = 0.05;
 
+export function cancelActiveCrossfade(args: {
+    activeNum: 1 | 2;
+    crossfadeStateRef: { current: CrossfadeState | null };
+    gaplessStateRef: { current: GaplessState | null };
+    player1:
+        | null
+        | undefined
+        | {
+              ref: null | { getInternalPlayer: () => null | { pause?: () => void } };
+              setVolume: (volume: number) => void;
+          };
+    player2:
+        | null
+        | undefined
+        | {
+              ref: null | { getInternalPlayer: () => null | { pause?: () => void } };
+              setVolume: (volume: number) => void;
+          };
+    setIsTransitioning: (value: boolean | string) => void;
+    volume: number;
+}): void {
+    args.crossfadeStateRef.current = null;
+    args.gaplessStateRef.current = null;
+    args.setIsTransitioning(false);
+
+    const activeDeck = args.activeNum === 1 ? args.player1 : args.player2;
+    const inactiveDeck = args.activeNum === 1 ? args.player2 : args.player1;
+    activeDeck?.setVolume(args.volume);
+    inactiveDeck?.setVolume(0);
+    inactiveDeck?.ref?.getInternalPlayer()?.pause?.();
+}
+
 export function WebPlayer() {
     const playerRef = useRef<null | WebPlayerEngineHandle>(null);
     const { t } = useTranslation();
@@ -172,6 +204,17 @@ export function WebPlayer() {
             }
 
             if (repeat === PlayerRepeat.ONE) {
+                if (isTransitioning || crossfadeStateRef.current || gaplessStateRef.current) {
+                    cancelActiveCrossfade({
+                        activeNum: num === 1 ? 1 : 2,
+                        crossfadeStateRef,
+                        gaplessStateRef,
+                        player1: playerRef.current?.player1(),
+                        player2: playerRef.current?.player2(),
+                        setIsTransitioning,
+                        volume,
+                    });
+                }
                 handleRepeatOne(1, e.playedSeconds, getDuration(playerRef.current.player1().ref));
                 return;
             }
@@ -235,6 +278,17 @@ export function WebPlayer() {
             }
 
             if (repeat === PlayerRepeat.ONE) {
+                if (isTransitioning || crossfadeStateRef.current || gaplessStateRef.current) {
+                    cancelActiveCrossfade({
+                        activeNum: num === 1 ? 1 : 2,
+                        crossfadeStateRef,
+                        gaplessStateRef,
+                        player1: playerRef.current?.player1(),
+                        player2: playerRef.current?.player2(),
+                        setIsTransitioning,
+                        volume,
+                    });
+                }
                 handleRepeatOne(2, e.playedSeconds, getDuration(playerRef.current.player2().ref));
                 return;
             }
@@ -532,6 +586,25 @@ export function WebPlayer() {
 
         return () => clearInterval(interval);
     }, [status, num, setTimestamp, transitionType]);
+
+    // Cancel any active crossfade/gapless transition immediately when Repeat One is enabled.
+    useEffect(() => {
+        if (
+            repeat !== PlayerRepeat.ONE ||
+            (!isTransitioning && !crossfadeStateRef.current && !gaplessStateRef.current)
+        ) {
+            return;
+        }
+        cancelActiveCrossfade({
+            activeNum: num === 1 ? 1 : 2,
+            crossfadeStateRef,
+            gaplessStateRef,
+            player1: playerRef.current?.player1(),
+            player2: playerRef.current?.player2(),
+            setIsTransitioning,
+            volume,
+        });
+    }, [isTransitioning, num, repeat, volume]);
 
     // Drive active gapless and crossfade transitions on rAF from live audio clock for smooth handoff.
     useEffect(() => {
@@ -930,11 +1003,11 @@ export function WebPlayer() {
             if (
                 !webAudio ||
                 player1Source ||
-                mediaElementSourceAttachedRef.current.has(internal!)
+                !internal ||
+                mediaElementSourceAttachedRef.current.has(internal)
             ) {
                 return;
             }
-            if (!internal) return;
             mediaElementSourceAttachedRef.current.add(internal);
             try {
                 if (player1Url && webAudio.context.state !== 'running') {
@@ -1015,7 +1088,7 @@ export function WebPlayer() {
             const isBotGate =
                 (failure?.playabilityStatus === 'LOGIN_REQUIRED' ||
                     failure?.playabilityStatus === 'UNPLAYABLE') &&
-                Boolean(reason && /\bbot\b/i.test(reason));
+                Boolean(reason && /\bbot\b|\brobot\b|sign\s+in/i.test(reason));
             toast.error({
                 message: isBotGate
                     ? 'YouTube temporarily blocked this track (bot check). Please try again in a moment.'
@@ -1029,7 +1102,7 @@ export function WebPlayer() {
         const isBotGate =
             (failure.playabilityStatus === 'LOGIN_REQUIRED' ||
                 failure.playabilityStatus === 'UNPLAYABLE') &&
-            Boolean(failure.reason && /\bbot\b/i.test(failure.reason));
+            Boolean(failure.reason && /\bbot\b|\brobot\b|sign\s+in/i.test(failure.reason));
         if (isBotGate) {
             return false;
         }

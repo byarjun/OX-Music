@@ -406,13 +406,15 @@ function isFlatSolidColumn(
 const activeBlobRefCounts = new Map<string, number>();
 const pendingBlobRevocations = new Set<string>();
 
+const BLOB_REVOKE_GRACE_MS = 10_000;
+const pendingRevokeTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
 function releaseBlobUrl(blobUrl: string): void {
     const current = activeBlobRefCounts.get(blobUrl) ?? 0;
     if (current <= 1) {
         activeBlobRefCounts.delete(blobUrl);
         if (pendingBlobRevocations.has(blobUrl) && typeof URL !== 'undefined') {
-            pendingBlobRevocations.delete(blobUrl);
-            URL.revokeObjectURL(blobUrl);
+            scheduleBlobRevocation(blobUrl);
         }
     } else {
         activeBlobRefCounts.set(blobUrl, current - 1);
@@ -420,7 +422,28 @@ function releaseBlobUrl(blobUrl: string): void {
 }
 
 function retainBlobUrl(blobUrl: string): void {
+    const timer = pendingRevokeTimers.get(blobUrl);
+    if (timer !== undefined) {
+        clearTimeout(timer);
+        pendingRevokeTimers.delete(blobUrl);
+    }
     activeBlobRefCounts.set(blobUrl, (activeBlobRefCounts.get(blobUrl) ?? 0) + 1);
+}
+
+function scheduleBlobRevocation(blobUrl: string): void {
+    if (pendingRevokeTimers.has(blobUrl)) return;
+    const timer = setTimeout(() => {
+        pendingRevokeTimers.delete(blobUrl);
+        if (
+            pendingBlobRevocations.has(blobUrl) &&
+            (activeBlobRefCounts.get(blobUrl) ?? 0) === 0 &&
+            typeof URL !== 'undefined'
+        ) {
+            pendingBlobRevocations.delete(blobUrl);
+            URL.revokeObjectURL(blobUrl);
+        }
+    }, BLOB_REVOKE_GRACE_MS);
+    pendingRevokeTimers.set(blobUrl, timer);
 }
 
 function setCached(key: string, value: string): void {
@@ -435,10 +458,9 @@ function setCached(key: string, value: string): void {
             const oldestVal = resolvedCache.get(oldestKey);
             resolvedCache.delete(oldestKey);
             if (oldestVal && oldestVal.startsWith('blob:') && typeof URL !== 'undefined') {
-                if ((activeBlobRefCounts.get(oldestVal) ?? 0) > 0) {
-                    pendingBlobRevocations.add(oldestVal);
-                } else {
-                    URL.revokeObjectURL(oldestVal);
+                pendingBlobRevocations.add(oldestVal);
+                if ((activeBlobRefCounts.get(oldestVal) ?? 0) === 0) {
+                    scheduleBlobRevocation(oldestVal);
                 }
             }
         }

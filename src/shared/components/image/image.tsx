@@ -22,6 +22,10 @@ import { Skeleton } from '/@/shared/components/skeleton/skeleton';
 import { useDebouncedValue } from '/@/shared/hooks/use-debounced-value';
 import { useInViewport } from '/@/shared/hooks/use-in-viewport';
 import { ImageRequest } from '/@/shared/types/domain-types';
+import {
+    refreshLocalBackendToken,
+    stripLocalBackendToken,
+} from '/@/shared/utils/local-backend-url';
 import { useSmartCoverUrl } from '/@/shared/utils/smart-cover-crop';
 
 const loadedImageCacheKeys = new Set<string>();
@@ -180,10 +184,19 @@ export function BaseImage({
     const { inViewport, ref } = enableViewport ? viewport : { inViewport: true, ref: undefined };
     const { className: containerPropsClassName, ...restContainerProps } = imageContainerProps || {};
 
-    const rawImageRequest = useMemo(
-        () => imageRequest ?? (src ? { cacheKey: src, url: src } : undefined),
-        [imageRequest, src],
-    );
+    const resolvedSrc = useMemo(() => (src ? refreshLocalBackendToken(src) : src), [src]);
+    const rawImageRequest = useMemo(() => {
+        if (imageRequest) {
+            return {
+                ...imageRequest,
+                cacheKey: stripLocalBackendToken(imageRequest.cacheKey || imageRequest.url),
+                url: refreshLocalBackendToken(imageRequest.url),
+            };
+        }
+        return resolvedSrc
+            ? { cacheKey: stripLocalBackendToken(resolvedSrc), url: resolvedSrc }
+            : undefined;
+    }, [imageRequest, resolvedSrc]);
     const isSessionCached = Boolean(
         (rawImageRequest?.cacheKey && loadedImageCacheKeys.has(rawImageRequest.cacheKey)) ||
         (src && loadedImageCacheKeys.has(src)),
@@ -242,7 +255,7 @@ export function BaseImage({
     }, [effectiveImageRequest?.cacheKey, nativeImage.displaySrc, nativeImage.isLoaded, src]);
 
     const rawDisplaySrc = !hasFailed
-        ? fallbackSrc || nativeImage.displaySrc || src || undefined
+        ? fallbackSrc || nativeImage.displaySrc || resolvedSrc || undefined
         : undefined;
     const smartDisplaySrc = useSmartCoverUrl(rawDisplaySrc);
     const activeDisplaySrc = smartDisplaySrc || undefined;

@@ -1,4 +1,4 @@
-import { app, ipcMain, powerMonitor } from 'electron';
+import { ipcMain, powerMonitor } from 'electron';
 import { access, mkdir, rm } from 'fs/promises';
 import uniq from 'lodash/uniq';
 import MpvAPI from 'node-mpv';
@@ -9,6 +9,7 @@ import process from 'process';
 
 import { getMainWindow, sendToastToRenderer } from '../../../index';
 import log from '../../../logger';
+import { runWithTimeout } from '../../../shutdown';
 import { store } from '../settings';
 import { isValidMpvBinaryPath, sanitizeMpvExtraParameters } from './mpv-security';
 
@@ -364,7 +365,9 @@ ipcMain.handle(
             mpvInstance = null;
             if (previous) {
                 try {
-                    await previous.stop().catch(() => undefined);
+                    await runWithTimeout(() => previous.stop(), MPV_STOP_TIMEOUT_MS).catch(
+                        () => undefined,
+                    );
                     await quit(previous);
                 } catch (error) {
                     mpvLog({ action: 'Failed to quit existing MPV' }, error as NodeMpvError);
@@ -419,7 +422,10 @@ ipcMain.on('player-quit', async () => {
     suppressRendererPlaybackEvents = true;
     playbackEventGeneration += 1;
     try {
-        await getMpvInstance()?.stop();
+        const instance = getMpvInstance();
+        if (instance) {
+            await runWithTimeout(() => instance.stop(), MPV_STOP_TIMEOUT_MS).catch(() => undefined);
+        }
         await quit();
     } catch (err: any | NodeMpvError) {
         mpvLog({ action: 'Failed to quit mpv' }, err);
@@ -794,19 +800,27 @@ enum MpvState {
     DONE,
 }
 
+const MPV_STOP_TIMEOUT_MS = 750;
 let mpvState = MpvState.STARTED;
 
-// Cleanup function that can be called from multiple places
-const cleanupMpv = async (force = false) => {
+// Cleanup function coordinated by src/main/index.ts before-quit and crash/signal handlers
+export const cleanupMpv = async (force = false) => {
     if (mpvState === MpvState.DONE && !force) {
         return;
     }
+    if (mpvState === MpvState.IN_PROGRESS && !force) {
+        return;
+    }
+    mpvState = MpvState.IN_PROGRESS;
 
     const instance = getMpvInstance();
     if (instance) {
         try {
             if (!force) {
-                await instance.stop();
+                const stopped = await runWithTimeout(() => instance.stop(), MPV_STOP_TIMEOUT_MS);
+                if (!stopped) {
+                    mpvLog({ action: 'mpv stop() timed out during shutdown; proceeding to quit' });
+                }
             }
             await quit(instance);
         } catch (err: any | NodeMpvError) {
@@ -822,8 +836,11 @@ const cleanupMpv = async (force = false) => {
             }
         } finally {
             mpvInstance = null;
+            mpvState = MpvState.DONE;
         }
+        return;
     }
+    mpvState = MpvState.DONE;
 };
 
 // When the OS resumes from sleep, any network stream mpv had open is likely dead
@@ -833,29 +850,6 @@ const cleanupMpv = async (force = false) => {
 powerMonitor.on('resume', () => {
     mpvLog({ action: 'System resumed from sleep, notifying renderer to reconnect mpv' });
     getMainWindow()?.webContents.send('renderer-mpv-reconnect');
-});
-
-app.on('before-quit', async (event) => {
-    switch (mpvState) {
-        case MpvState.DONE:
-            return;
-        case MpvState.IN_PROGRESS:
-            event.preventDefault();
-            break;
-        case MpvState.STARTED: {
-            try {
-                mpvState = MpvState.IN_PROGRESS;
-                event.preventDefault();
-                await cleanupMpv();
-            } catch (err: any | NodeMpvError) {
-                mpvLog({ action: `Failed to cleanly before-quit` }, err);
-            } finally {
-                mpvState = MpvState.DONE;
-                app.quit();
-            }
-            break;
-        }
-    }
 });
 
 // Handle process exit events to ensure mpv is killed even if app crashes

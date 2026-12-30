@@ -28,6 +28,7 @@ import { pickBestStarboySong } from '../src/renderer/features/onboarding/utils/p
 import {
     extractFirstName,
     HOME_LANGUAGE_STORAGE_KEY,
+    isAwaitingOnboardingState,
     isValidOnboardingName,
     needsNameOnlyPrompt,
     sanitizeOnboardingName,
@@ -141,5 +142,67 @@ describe('onboarding helpers', () => {
                 value: origLocalStorage,
             });
         }
+    });
+
+    it('keeps the app shell hidden only while onboarding is required or open', () => {
+        // Fresh install before WelcomeOnboarding effect opens welcomeOpen
+        expect(
+            isAwaitingOnboardingState({
+                completed: false,
+                displayName: 'Music Listener',
+                hasLanguages: false,
+                welcomeOpen: false,
+            }),
+        ).toBe(true);
+
+        // Explicitly open welcome modal (e.g. name or language step)
+        expect(
+            isAwaitingOnboardingState({
+                completed: true,
+                displayName: 'Arjun',
+                hasLanguages: true,
+                welcomeOpen: true,
+            }),
+        ).toBe(true);
+
+        // Legacy user missing display name but with saved languages (name-only prompt)
+        expect(
+            isAwaitingOnboardingState({
+                completed: true,
+                displayName: 'Music Listener',
+                hasLanguages: true,
+                welcomeOpen: false,
+            }),
+        ).toBe(true);
+
+        // Legacy update with custom name and no languages does not block
+        expect(
+            isAwaitingOnboardingState({
+                completed: false,
+                displayName: 'Arjun',
+                hasLanguages: false,
+                welcomeOpen: false,
+            }),
+        ).toBe(false);
+
+        // Completed user with name and saved languages shows immediately
+        expect(
+            isAwaitingOnboardingState({
+                completed: true,
+                displayName: 'Arjun',
+                hasLanguages: true,
+                welcomeOpen: false,
+            }),
+        ).toBe(false);
+
+        // Completed user even if localStorage write was skipped after Get Started
+        expect(
+            isAwaitingOnboardingState({
+                completed: true,
+                displayName: 'Arjun',
+                hasLanguages: false,
+                welcomeOpen: false,
+            }),
+        ).toBe(false);
     });
 });

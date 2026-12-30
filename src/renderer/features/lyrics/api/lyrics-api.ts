@@ -1,6 +1,8 @@
 import { queryOptions } from '@tanstack/react-query';
 import isElectron from 'is-electron';
 
+import { normalizeLyricsOffsetMs } from '../../../../shared/utils/lyrics-offset';
+
 import { api } from '/@/renderer/api';
 import { queryKeys } from '/@/renderer/api/query-keys';
 import {
@@ -505,22 +507,27 @@ export function getDisplayOffset(
     local: FullLyricsMetadata | null | StructuredLyric[],
     defaultOffsetMs = 0,
 ): number {
-    if (storedOffsetMs != null) {
-        return storedOffsetMs;
+    const cleanStored = normalizeLyricsOffsetMs(storedOffsetMs);
+    if (cleanStored !== null) {
+        return cleanStored;
     }
 
-    if (selected && 'offsetMs' in selected && selected.offsetMs != null) {
-        return selected.offsetMs;
+    if (selected && 'offsetMs' in selected) {
+        const cleanSelected = normalizeLyricsOffsetMs(selected.offsetMs);
+        if (cleanSelected !== null) {
+            return cleanSelected;
+        }
     }
 
     if (Array.isArray(local) && local.length > 0) {
         const item = local[Math.min(selectedStructuredIndex, local.length - 1)];
-        if (item.offsetMs != null) {
-            return item.offsetMs;
+        const cleanLocal = normalizeLyricsOffsetMs(item?.offsetMs);
+        if (cleanLocal !== null) {
+            return cleanLocal;
         }
     }
 
-    return defaultOffsetMs;
+    return normalizeLyricsOffsetMs(defaultOffsetMs) ?? 0;
 }
 
 export function hasLocalLyrics(local: FullLyricsMetadata | null | StructuredLyric[]): boolean {
@@ -663,7 +670,7 @@ export function v2PayloadToMetadata(
             isInstrumental: true,
             lyrics: '',
             name: song.name || '',
-            offsetMs: typeof payload.offsetMs === 'number' ? payload.offsetMs : null,
+            offsetMs: normalizeLyricsOffsetMs(payload.offsetMs),
             remote: true,
             score: payload.score ?? null,
             source: payload.provider || 'none',
@@ -702,7 +709,7 @@ export function v2PayloadToMetadata(
         isInstrumental: false,
         lyrics: syncedLines,
         name: song.name || '',
-        offsetMs: typeof payload.offsetMs === 'number' ? payload.offsetMs : null,
+        offsetMs: normalizeLyricsOffsetMs(payload.offsetMs),
         rawLrc: rawText,
         remote: payload.provider !== 'LocalFile',
         score: payload.score ?? null,
@@ -831,7 +838,7 @@ export const lyricsQueries = {
                 const suppressRemoteAuto = instrumentalTitle
                     ? false
                     : (prev?.suppressRemoteAuto ?? false);
-                let selectedOffsetMs = prev?.selectedOffsetMs ?? null;
+                let selectedOffsetMs = normalizeLyricsOffsetMs(prev?.selectedOffsetMs);
                 const preferLocalLyrics = useSettingsStore.getState().lyrics.preferLocalLyrics;
 
                 const canFetchRemote =
@@ -890,8 +897,21 @@ export const lyricsQueries = {
                         : pendingWithSong;
                 }
 
-                if (selectedOffsetMs == null && remoteAuto?.offsetMs != null) {
-                    selectedOffsetMs = remoteAuto.offsetMs;
+                if (selectedOffsetMs == null) {
+                    const cleanRemoteOffset = normalizeLyricsOffsetMs(remoteAuto?.offsetMs);
+                    if (cleanRemoteOffset !== null) {
+                        selectedOffsetMs = cleanRemoteOffset;
+                    } else if (remoteAuto == null && lyricsIpc?.getPrefsV2) {
+                        try {
+                            const prefs = await lyricsIpc.getPrefsV2(songToV2Query(song));
+                            const cleanPrefOffset = normalizeLyricsOffsetMs(prefs?.offsetMs);
+                            if (cleanPrefOffset !== null) {
+                                selectedOffsetMs = cleanPrefOffset;
+                            }
+                        } catch {
+                            // Keep default offset when prefs lookup fails
+                        }
+                    }
                 }
 
                 const selectedStructuredIndex =

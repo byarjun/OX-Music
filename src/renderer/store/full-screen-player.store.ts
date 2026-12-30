@@ -35,6 +35,39 @@ interface FullScreenPlayerState {
     visualizerReturnToPlayer: boolean;
 }
 
+const isPlainObject = (value: unknown): value is Record<string, unknown> =>
+    typeof value === 'object' && value !== null && !Array.isArray(value);
+
+export function mergeFullScreenPlayerState(
+    persistedState: unknown,
+    currentState: FullScreenPlayerSlice,
+): FullScreenPlayerSlice {
+    const safePersisted = isPlainObject(persistedState) ? persistedState : {};
+    return merge({}, currentState, safePersisted) as FullScreenPlayerSlice;
+}
+
+export function migrateFullScreenPlayerState(persistedState: unknown, version: number): unknown {
+    if (version <= 2 || !isPlainObject(persistedState)) {
+        return {} as FullScreenPlayerState;
+    }
+
+    if (version <= 4) {
+        const state = { ...persistedState } as { coverArtSize?: number | string };
+        const legacyCoverArtSizeMap: Record<string, number> = {
+            large: 100,
+            medium: 75,
+            small: 50,
+        };
+
+        if (typeof state.coverArtSize === 'string') {
+            state.coverArtSize = legacyCoverArtSizeMap[state.coverArtSize] ?? 75;
+        }
+        return state;
+    }
+
+    return persistedState;
+}
+
 export const useFullScreenPlayerStore = createWithEqualityFn<FullScreenPlayerSlice>()(
     persist(
         devtools(
@@ -65,29 +98,8 @@ export const useFullScreenPlayerStore = createWithEqualityFn<FullScreenPlayerSli
             { name: 'store_full_screen_player' },
         ),
         {
-            merge: (persistedState, currentState) => {
-                return merge(currentState, persistedState);
-            },
-            migrate: (persistedState, version) => {
-                if (version <= 2) {
-                    return {} as FullScreenPlayerState;
-                }
-
-                if (version <= 4) {
-                    const state = persistedState as { coverArtSize?: number | string };
-                    const legacyCoverArtSizeMap: Record<string, number> = {
-                        large: 100,
-                        medium: 75,
-                        small: 50,
-                    };
-
-                    if (typeof state.coverArtSize === 'string') {
-                        state.coverArtSize = legacyCoverArtSizeMap[state.coverArtSize] ?? 75;
-                    }
-                }
-
-                return persistedState;
-            },
+            merge: mergeFullScreenPlayerState,
+            migrate: migrateFullScreenPlayerState,
             name: 'store_full_screen_player',
             // `visualizerReturnToPlayer` is transient navigation intent used only to route
             // the "shrink visualizer" action back to the full-screen player; it isn't

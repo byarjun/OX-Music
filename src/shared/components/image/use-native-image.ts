@@ -1,6 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { ImageRequest } from '/@/shared/types/domain-types';
+import {
+    refreshLocalBackendToken,
+    stripLocalBackendToken,
+} from '/@/shared/utils/local-backend-url';
 
 type FetchPriority = 'auto' | 'high' | 'low';
 
@@ -34,26 +38,32 @@ export function useNativeImage({
         (request?.credentials && request.credentials !== 'same-origin'),
     );
 
+    const rawRequestUrl = request?.url;
+    const effectiveUrl = useMemo(
+        () => (rawRequestUrl ? refreshLocalBackendToken(rawRequestUrl) : undefined),
+        [rawRequestUrl],
+    );
+
     const requestSignature = useMemo(() => {
-        if (!request) {
+        if (!request || !effectiveUrl) {
             return null;
         }
 
         return JSON.stringify({
-            cacheKey: request.cacheKey,
+            cacheKey: stripLocalBackendToken(request.cacheKey || effectiveUrl),
             credentials: request.credentials,
             headers: request.headers,
-            url: request.url,
+            url: stripLocalBackendToken(effectiveUrl),
         });
-    }, [request]);
+    }, [effectiveUrl, request]);
 
     // For standard URLs with no special auth headers, direct URL display is 100% reliable,
     // avoids CORS issues, uses browser native image decoding & disk cache, and avoids blob revocation.
-    const isDirect = !hasCustomAuth && Boolean(request?.url);
+    const isDirect = !hasCustomAuth && Boolean(effectiveUrl);
 
     const [state, setState] = useState<NativeImageState>(() => {
-        if (isDirect && request?.url) {
-            return { displaySrc: request.url, status: 'loaded' };
+        if (isDirect && effectiveUrl) {
+            return { displaySrc: effectiveUrl, status: 'loaded' };
         }
         if (requestSignature && globalBlobUrlCache.has(requestSignature)) {
             return { displaySrc: globalBlobUrlCache.get(requestSignature), status: 'loaded' };
@@ -72,8 +82,8 @@ export function useNativeImage({
         }
 
         // Direct URL: instant loaded state
-        if (isDirect) {
-            setState({ displaySrc: request.url, status: 'loaded' });
+        if (isDirect && effectiveUrl) {
+            setState({ displaySrc: effectiveUrl, status: 'loaded' });
             return;
         }
 
@@ -111,7 +121,7 @@ export function useNativeImage({
                     init.priority = fetchPriority;
                 }
 
-                const response = await fetch(request.url, init);
+                const response = await fetch(effectiveUrl!, init);
 
                 if (!response.ok) {
                     throw new Error(`Failed to load image: ${response.status}`);
@@ -146,7 +156,7 @@ export function useNativeImage({
                 abortControllerRef.current = null;
             }
         };
-    }, [enabled, fetchPriority, isDirect, request, requestSignature]);
+    }, [effectiveUrl, enabled, fetchPriority, isDirect, request, requestSignature]);
 
     return {
         displaySrc: state.displaySrc,

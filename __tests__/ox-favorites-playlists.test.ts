@@ -29,6 +29,10 @@ vi.mock('/@/shared/types/domain-types', async () => import('../src/shared/types/
 vi.mock('/@/shared/types/features-types', async () => import('../src/shared/types/features-types'));
 vi.mock('/@/shared/types/types', async () => import('../src/shared/types/types'));
 vi.mock(
+    '/@/shared/utils/local-backend-url',
+    async () => import('../src/shared/utils/local-backend-url'),
+);
+vi.mock(
     '/@/shared/utils/youtube-video-id',
     async () => import('../src/shared/utils/youtube-video-id'),
 );

@@ -108,6 +108,7 @@ import {
 import { AppRoute } from '/@/renderer/router/routes';
 import { usePlayerSongProperties, usePlayerStoreBase, useVisualEffects } from '/@/renderer/store';
 import { isOfflineNow, useIsOnline } from '/@/renderer/store/network.store';
+import { useAwaitingOnboarding } from '/@/renderer/store/onboarding.store';
 import { useProfileStore } from '/@/renderer/store/profile.store';
 import {
     CoverVisuals,
@@ -2232,6 +2233,7 @@ export const OxHomeView = memo(() => {
     const navigate = useNavigate();
     const player = usePlayer();
     const displayName = useProfileStore((state) => state.displayName);
+    const awaitingOnboarding = useAwaitingOnboarding();
     const isOnline = useIsOnline();
     const prevOnlineRef = useRef(isOnline);
     const [showOfflineMiddle, setShowOfflineMiddle] = useState(!isOnline);
@@ -2265,11 +2267,8 @@ export const OxHomeView = memo(() => {
     const timeContext = useMemo(() => getTimeContext(), []);
 
     const initialSetup = useMemo(() => {
-        const cacheKey = buildHomeLanguageCacheKey(initialStored.languages);
-        const memEntry = oxHomeFeedCache.get(cacheKey);
-        const persisted = memEntry ? null : readHomeSnapshotCached(cacheKey);
         const allMode = isAllLanguagesSelection(initialStored.languages);
-        const baselineContext: JumpBackInFilterContext = memEntry?.value.jumpBackInContext ?? {
+        const emptyContext: JumpBackInFilterContext = {
             allMode,
             fallbackAlbums: [],
             favorites: [],
@@ -2278,6 +2277,20 @@ export const OxHomeView = memo(() => {
             languageSongIds: new Set(),
             playlistSongs: [],
         };
+        if (awaitingOnboarding) {
+            return {
+                baselineContext: emptyContext,
+                baselineKey: '',
+                hasImmediateContent: false,
+                needsIdleRecompute: false,
+                state: EMPTY_HOME_STATE,
+            };
+        }
+        const cacheKey = buildHomeLanguageCacheKey(initialStored.languages);
+        const memEntry = oxHomeFeedCache.get(cacheKey);
+        const persisted = memEntry ? null : readHomeSnapshotCached(cacheKey);
+        const baselineContext: JumpBackInFilterContext =
+            memEntry?.value.jumpBackInContext ?? emptyContext;
         const snapshotData = memEntry?.value.data ?? persisted?.data ?? null;
         const baselineKey = buildBaselineCacheKey({
             allMode,
@@ -2322,7 +2335,7 @@ export const OxHomeView = memo(() => {
             needsIdleRecompute: true,
             state: EMPTY_HOME_STATE,
         };
-    }, [initialStored.languages, timeContext.timeOfDay]);
+    }, [awaitingOnboarding, initialStored.languages, timeContext.timeOfDay]);
 
     const [selectedLanguages, setSelectedLanguages] = useState<string[]>(initialStored.languages);
     const [draftLanguages, setDraftLanguages] = useState<string[]>(initialStored.languages);
@@ -3395,13 +3408,16 @@ export const OxHomeView = memo(() => {
     );
 
     useEffect(() => {
+        if (awaitingOnboarding) {
+            return undefined;
+        }
         void loadHomeFeed(selectedLanguages);
         return () => {
             loadGenerationRef.current += 1;
             activeFeedAbortRef.current?.abort();
             activeFeedAbortRef.current = null;
         };
-    }, [loadHomeFeed, selectedLanguages]);
+    }, [awaitingOnboarding, loadHomeFeed, selectedLanguages]);
 
     useEffect(() => {
         if (typeof window === 'undefined' || homeDirtyListenersAttached) {
@@ -3424,6 +3440,7 @@ export const OxHomeView = memo(() => {
 
     // Keep multi-column song rows balanced & track active vertical scroll with rAF throttling
     useEffect(() => {
+        if (awaitingOnboarding) return undefined;
         const el = mainRef.current;
         if (!el) return undefined;
 
@@ -3486,7 +3503,7 @@ export const OxHomeView = memo(() => {
             }
             isActivelyScrollingRef.current = false;
         };
-    }, []);
+    }, [awaitingOnboarding]);
 
     const handleSongSectionNearViewport = useCallback((sectionKey: string, visible: boolean) => {
         setNearViewportSongSections((prev) =>
@@ -3965,10 +3982,14 @@ export const OxHomeView = memo(() => {
     useEffect(() => {
         const wasOnline = prevOnlineRef.current;
         prevOnlineRef.current = isOnline;
-        if (!wasOnline && isOnline && hasNoSections) {
+        if (!awaitingOnboarding && !wasOnline && isOnline && hasNoSections) {
             void loadHomeFeed(selectedLanguages);
         }
-    }, [hasNoSections, isOnline, loadHomeFeed, selectedLanguages]);
+    }, [awaitingOnboarding, hasNoSections, isOnline, loadHomeFeed, selectedLanguages]);
+
+    if (awaitingOnboarding) {
+        return null;
+    }
 
     return (
         <main className={styles.main} ref={mainRef}>

@@ -28,7 +28,6 @@ import { AppRoute } from '/@/renderer/router/routes';
 import { getEnvSettingsOverrides } from '/@/renderer/store/env-settings-overrides';
 import { mergeOverridingColumns } from '/@/renderer/store/utils';
 import { FontValueSchema } from '/@/renderer/types/fonts';
-import { randomString } from '/@/renderer/utils';
 import { sanitizeCss } from '/@/renderer/utils/sanitize';
 import { AppTheme } from '/@/shared/themes/app-theme-types';
 import { LibraryItem, LyricSource, SavedCollection } from '/@/shared/types/domain-types';
@@ -744,13 +743,6 @@ const PlaybackSettingsSchema = z.object({
     webAudio: z.boolean(),
 });
 
-const RemoteSettingsSchema = z.object({
-    enabled: z.boolean(),
-    password: z.string(),
-    port: z.number(),
-    username: z.string(),
-});
-
 const WindowSettingsSchema = z.object({
     disableAutoUpdate: z.boolean(),
     exitToTray: z.boolean(),
@@ -862,7 +854,6 @@ export const ValidationSettingsStateSchema = z.object({
     lyricsDisplay: z.record(z.string(), LyricsDisplaySettingsSchema),
     playback: PlaybackSettingsSchema,
     queryBuilder: QueryBuilderSettingsSchema,
-    remote: RemoteSettingsSchema,
     tab: z.union([
         z.literal('general'),
         z.literal('hotkeys'),
@@ -2188,12 +2179,6 @@ const initialState: SettingsState = {
     queryBuilder: {
         tag: [],
     },
-    remote: {
-        enabled: false,
-        password: randomString(8),
-        port: 4333,
-        username: 'ox',
-    },
     tab: 'general',
     tagEditor: {
         tagConfigs: {
@@ -2495,6 +2480,10 @@ export const useSettingsStore = createWithEqualityFn<SettingsSlice>()(
                 ) as SettingsSlice;
                 if (IS_BETA_BUILD) {
                     merged.window.releaseChannel = 'beta';
+                }
+                // Drop obsolete Remote Control settings from legacy installs without affecting other settings.
+                if ('remote' in (merged as unknown as Record<string, unknown>)) {
+                    delete (merged as unknown as Record<string, unknown>).remote;
                 }
                 return merged;
             },
@@ -3186,8 +3175,6 @@ export const useLyricsDisplaySettings = (key: string = 'default') =>
         (state) => state.lyricsDisplay[key] || DEFAULT_LYRICS_DISPLAY_SETTINGS,
         shallow,
     );
-
-export const useRemoteSettings = () => useSettingsStore((state) => state.remote, shallow);
 
 export const useFontSettings = () => useSettingsStore((state) => state.font, shallow);
 

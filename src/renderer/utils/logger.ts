@@ -149,7 +149,35 @@ const scheduleFlush = () => {
     }, DEBOUNCE_INTERVAL);
 };
 
-class ConsoleLogger implements Logger {
+export const safeGetStorageItem = (key: string): null | string => {
+    try {
+        return typeof localStorage !== 'undefined' ? localStorage.getItem(key) : null;
+    } catch {
+        return null;
+    }
+};
+
+export const safeRemoveStorageItem = (key: string): void => {
+    try {
+        if (typeof localStorage !== 'undefined') {
+            localStorage.removeItem(key);
+        }
+    } catch {
+        // Ignore blocked or unavailable storage
+    }
+};
+
+export const safeSetStorageItem = (key: string, value: string): void => {
+    try {
+        if (typeof localStorage !== 'undefined') {
+            localStorage.setItem(key, value);
+        }
+    } catch {
+        // Ignore blocked or unavailable storage
+    }
+};
+
+export class ConsoleLogger implements Logger {
     debug: LogFn = NO_OP;
     error: LogFn = NO_OP;
     info: LogFn = NO_OP;
@@ -157,13 +185,13 @@ class ConsoleLogger implements Logger {
     warn: LogFn = NO_OP;
 
     constructor() {
-        let stored = typeof localStorage !== 'undefined' ? localStorage.getItem('log_level') : null;
-        if (typeof localStorage !== 'undefined' && !localStorage.getItem(LOG_LEVEL_MIGRATED_KEY)) {
+        let stored = safeGetStorageItem('log_level');
+        if (!safeGetStorageItem(LOG_LEVEL_MIGRATED_KEY)) {
             if (stored === 'debug') {
-                localStorage.removeItem('log_level');
+                safeRemoveStorageItem('log_level');
                 stored = null;
             }
-            localStorage.setItem(LOG_LEVEL_MIGRATED_KEY, '1');
+            safeSetStorageItem(LOG_LEVEL_MIGRATED_KEY, '1');
         }
         const level = normalizeLogLevel(stored);
 

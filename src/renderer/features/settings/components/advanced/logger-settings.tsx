@@ -8,7 +8,13 @@ import {
     SettingsSection,
 } from '/@/renderer/features/settings/components/settings-section';
 import { useCurrentServer, useSettingsStore } from '/@/renderer/store';
-import { logger, LogLevel, normalizeLogLevel } from '/@/renderer/utils/logger';
+import {
+    logger,
+    LogLevel,
+    normalizeLogLevel,
+    safeGetStorageItem,
+    safeSetStorageItem,
+} from '/@/renderer/utils/logger';
 import { Button } from '/@/shared/components/button/button';
 import { Group } from '/@/shared/components/group/group';
 import { Select } from '/@/shared/components/select/select';
@@ -53,14 +59,14 @@ export const LoggerSettings = memo(() => {
     const [isExporting, setIsExporting] = useState(false);
 
     const getCurrentLogLevel = (): LogLevel => {
-        return normalizeLogLevel(localStorage.getItem('log_level') ?? DEFAULT_LOG_LEVEL);
+        return normalizeLogLevel(safeGetStorageItem('log_level') ?? DEFAULT_LOG_LEVEL);
     };
 
     const handleLogLevelChange = (value: null | string) => {
         if (!value) return;
 
         const logLevel = normalizeLogLevel(value);
-        localStorage.setItem('log_level', logLevel);
+        safeSetStorageItem('log_level', logLevel);
         logger.updateLogLevel(logLevel);
     };
 
@@ -76,7 +82,7 @@ export const LoggerSettings = memo(() => {
         setIsExporting(true);
         try {
             const result = await utils.exportDiagnostics({
-                logLevel: localStorage.getItem('log_level'),
+                logLevel: safeGetStorageItem('log_level'),
                 rendererSettings: getRendererSettingsForExport(),
                 server: currentServer
                     ? {

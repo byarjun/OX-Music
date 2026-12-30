@@ -19,6 +19,7 @@ import { PlayerBar } from '/@/renderer/layouts/default-layout/player-bar';
 import { WindowBar } from '/@/renderer/layouts/window-bar';
 import { useFullScreenPlayerStore, usePlayerSong } from '/@/renderer/store';
 import { useAccessDisabled } from '/@/renderer/store/access.store';
+import { useAwaitingOnboarding } from '/@/renderer/store/onboarding.store';
 import { useSettingsStore, useWindowBarStyle } from '/@/renderer/store/settings.store';
 import { resolveCoverVisuals } from '/@/renderer/utils/cover-palette';
 import { LibraryItem } from '/@/shared/types/domain-types';
@@ -49,6 +50,8 @@ export const DefaultLayout = ({ shell }: DefaultLayoutProps) => {
     const currentSong = usePlayerSong();
     const isRadioActive = useIsRadioActive();
     const accessDisabled = useAccessDisabled();
+    const awaitingOnboarding = useAwaitingOnboarding();
+    const hideAppForOnboarding = !shell && awaitingOnboarding;
     const hasActiveMedia = Boolean(currentSong) || isRadioActive;
     // Keep player bar and right sidebar hidden until a song or radio stream is actually active.
     const chromeRevealed = shell ? true : hasActiveMedia && !accessDisabled;
@@ -121,10 +124,12 @@ export const DefaultLayout = ({ shell }: DefaultLayoutProps) => {
     return (
         <>
             <div
+                aria-hidden={hideAppForOnboarding || undefined}
                 className={clsx(styles.layout, {
                     [styles.chromePending]: !clearanceApplied,
                     [styles.lyricsFullscreen]: isVideoFullScreen,
                     [styles.macos]: windowBarStyle === Platform.MACOS,
+                    [styles.onboardingHidden]: hideAppForOnboarding,
                     [styles.windows]: windowBarStyle === Platform.WINDOWS,
                 })}
                 id="default-layout"
@@ -145,14 +150,16 @@ export const DefaultLayout = ({ shell }: DefaultLayoutProps) => {
                 />
                 {!shell && (
                     <>
-                        <Suspense fallback={null}>
-                            <FullScreenOverlay />
-                        </Suspense>
-                        <OnboardingHost />
+                        {!accessDisabled && (
+                            <Suspense fallback={null}>
+                                <FullScreenOverlay />
+                            </Suspense>
+                        )}
                         <OfflineBanner />
                     </>
                 )}
             </div>
+            {!shell && <OnboardingHost />}
             <ContextMenuController.Root />
         </>
     );

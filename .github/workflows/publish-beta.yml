@@ -94,7 +94,9 @@ jobs:
               env:
                   GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
                   FEEDBACK_APPS_SCRIPT_URL: ${{ secrets.FEEDBACK_APPS_SCRIPT_URL }}
+                  FEEDBACK_WEBHOOK_SECRET: ${{ secrets.FEEDBACK_WEBHOOK_SECRET }}
                   LYRICS_REPORT_APPS_SCRIPT_URL: ${{ secrets.LYRICS_REPORT_APPS_SCRIPT_URL }}
+                  LYRICS_REPORT_WEBHOOK_SECRET: ${{ secrets.LYRICS_REPORT_WEBHOOK_SECRET }}
                   OX_ANALYTICS_URL: ${{ secrets.OX_ANALYTICS_URL }}
                   OX_SENTRY_DSN: ${{ secrets.OX_SENTRY_DSN }}
               uses: nick-invision/retry@v3.0.2
@@ -111,7 +113,9 @@ jobs:
               env:
                   GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
                   FEEDBACK_APPS_SCRIPT_URL: ${{ secrets.FEEDBACK_APPS_SCRIPT_URL }}
+                  FEEDBACK_WEBHOOK_SECRET: ${{ secrets.FEEDBACK_WEBHOOK_SECRET }}
                   LYRICS_REPORT_APPS_SCRIPT_URL: ${{ secrets.LYRICS_REPORT_APPS_SCRIPT_URL }}
+                  LYRICS_REPORT_WEBHOOK_SECRET: ${{ secrets.LYRICS_REPORT_WEBHOOK_SECRET }}
                   OX_ANALYTICS_URL: ${{ secrets.OX_ANALYTICS_URL }}
                   OX_SENTRY_DSN: ${{ secrets.OX_SENTRY_DSN }}
               uses: nick-invision/retry@v3.0.2

@@ -97,12 +97,6 @@ import {
     sanitizeMpvExtraParameters,
 } from '../src/main/features/core/player/mpv-security';
 import {
-    parseBasicAuthHeader,
-    RemoteAuthLimiter,
-    validateRemoteProxyUrl,
-    verifyRemoteBasicAuth,
-} from '../src/main/features/core/remote/remote-security';
-import {
     isReadableSettingsKey,
     isSafeServerId,
     validateWritableSetting,
@@ -364,30 +358,6 @@ describe('Phase 1 security remediation guards', () => {
             await fs.rm(tempRoot, { force: true, recursive: true });
             await fs.rm(outsideDir, { force: true, recursive: true });
         }
-    });
-
-    it('Finding #7: remote Basic Auth handles colons, lockout, and proxy URL validation', () => {
-        const header = `Basic ${Buffer.from('arjun:p@ss:with:colons').toString('base64')}`;
-        expect(parseBasicAuthHeader(header)).toEqual({
-            password: 'p@ss:with:colons',
-            username: 'arjun',
-        });
-        expect(verifyRemoteBasicAuth(header, 'arjun', 'p@ss:with:colons')).toBe(true);
-        expect(verifyRemoteBasicAuth(header, 'arjun', 'wrong')).toBe(false);
-
-        const limiter = new RemoteAuthLimiter(3, 60_000);
-        expect(limiter.isBlocked('1.2.3.4', 100)).toBe(false);
-        expect(limiter.recordFailure('1.2.3.4', 100)).toBe(false);
-        expect(limiter.recordFailure('1.2.3.4', 200)).toBe(false);
-        expect(limiter.recordFailure('1.2.3.4', 300)).toBe(true);
-        expect(limiter.isBlocked('1.2.3.4', 400)).toBe(true);
-        limiter.reset('1.2.3.4');
-        expect(limiter.isBlocked('1.2.3.4', 500)).toBe(false);
-
-        expect(validateRemoteProxyUrl('https://img.example.com/a.jpg')).toBe(
-            'https://img.example.com/a.jpg',
-        );
-        expect(validateRemoteProxyUrl('file:///etc/passwd')).toBeNull();
     });
 
     it('Finding #9: URL and navigation guards restrict protocols and origins', () => {

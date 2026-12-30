@@ -12,12 +12,30 @@ import { PageContainerSkeleton } from '/@/renderer/features/shared/components/pa
 import { FullScreenVisualizerOverlay } from '/@/renderer/layouts/default-layout/full-screen-visualizer-overlay';
 import { LeftSidebar } from '/@/renderer/layouts/default-layout/left-sidebar';
 import { RightSidebar } from '/@/renderer/layouts/default-layout/right-sidebar';
-import { useGlobalExpanded, usePlayerStatus, useSidebarRightExpanded } from '/@/renderer/store';
+import {
+    useFullScreenPlayerStore,
+    useGlobalExpanded,
+    usePlayerStatus,
+    useSidebarRightExpanded,
+} from '/@/renderer/store';
 import { useAccessStore } from '/@/renderer/store/access.store';
 import { useRightPanelCurveStyle } from '/@/renderer/store/settings.store';
 import { Button } from '/@/shared/components/button/button';
 import { Icon } from '/@/shared/components/icon/icon';
 import { PlayerStatus } from '/@/shared/types/types';
+
+export function collapseFullScreenOverlaysIfOpen(): boolean {
+    const state = useFullScreenPlayerStore.getState();
+    if (!state.expanded && !state.videoExpanded && !state.visualizerExpanded) {
+        return false;
+    }
+    state.actions.setStore({
+        expanded: false,
+        videoExpanded: false,
+        visualizerExpanded: false,
+    });
+    return true;
+}
 
 export const MainContent = ({
     accessDisabled = false,
@@ -38,9 +56,13 @@ export const MainContent = ({
     const playerStatus = usePlayerStatus();
 
     useEffect(() => {
-        if (accessDisabled && playerStatus === PlayerStatus.PLAYING) {
+        if (!accessDisabled) {
+            return;
+        }
+        if (playerStatus === PlayerStatus.PLAYING) {
             mediaPause();
         }
+        collapseFullScreenOverlaysIfOpen();
     }, [accessDisabled, mediaPause, playerStatus]);
 
     const containerClassName = useMemo(
@@ -56,7 +78,7 @@ export const MainContent = ({
         <motion.div className={containerClassName} id="main-content">
             {!shell && (
                 <>
-                    <FullScreenVisualizerOverlay />
+                    {!accessDisabled && <FullScreenVisualizerOverlay />}
                     <LeftSidebar />
                 </>
             )}

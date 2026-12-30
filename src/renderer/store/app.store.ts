@@ -93,6 +93,39 @@ type TitlebarProps = {
     outOfView: boolean;
 };
 
+const isPlainObject = (value: unknown): value is Record<string, unknown> =>
+    typeof value === 'object' && value !== null && !Array.isArray(value);
+
+export function mergeAppState(persistedState: unknown, currentState: AppSlice): AppSlice {
+    const safePersisted = isPlainObject(persistedState) ? persistedState : {};
+    const merged = merge({}, currentState, safePersisted) as AppSlice;
+    if (!isPlainObject(merged.sidebar)) {
+        merged.sidebar = { ...currentState.sidebar };
+    }
+    merged.sidebar.collapsed = true;
+    merged.sidebar.leftWidth = '80px';
+    return merged;
+}
+
+export function migrateAppState(persistedState: unknown, version: number): AppSlice {
+    if (version <= 2 || !isPlainObject(persistedState)) {
+        return {} as AppSlice;
+    }
+
+    const state = { ...persistedState } as Partial<AppSlice>;
+    if (version <= 4) {
+        const nextSidebar: Partial<SidebarProps> = isPlainObject(state.sidebar)
+            ? { ...(state.sidebar as Partial<SidebarProps>) }
+            : {};
+        if (!nextSidebar.rightHeight) {
+            nextSidebar.rightHeight = '320px';
+        }
+        state.sidebar = nextSidebar as SidebarProps;
+    }
+
+    return state as AppSlice;
+}
+
 export const useAppStore = createWithEqualityFn<AppSlice>()(
     persist(
         devtools(
@@ -260,24 +293,8 @@ export const useAppStore = createWithEqualityFn<AppSlice>()(
             { name: 'store_app' },
         ),
         {
-            merge: (persistedState, currentState) => {
-                const merged = merge(currentState, persistedState);
-                merged.sidebar.collapsed = true;
-                merged.sidebar.leftWidth = '80px';
-                return merged;
-            },
-            migrate: (persistedState, version) => {
-                if (version <= 2) {
-                    return {} as AppSlice;
-                }
-
-                const state = persistedState as AppSlice;
-                if (version <= 4 && !state.sidebar.rightHeight) {
-                    state.sidebar.rightHeight = '320px';
-                }
-
-                return state;
-            },
+            merge: mergeAppState,
+            migrate: migrateAppState,
             name: 'store_app',
             partialize: (state) => {
                 // eslint-disable-next-line @typescript-eslint/no-unused-vars -- ignore non-persisted state

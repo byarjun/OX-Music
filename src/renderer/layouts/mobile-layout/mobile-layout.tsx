@@ -6,6 +6,7 @@ import { Outlet } from 'react-router';
 import styles from './mobile-layout.module.css';
 
 import { ContextMenuController } from '/@/renderer/features/context-menu/context-menu-controller';
+import { OnboardingHost } from '/@/renderer/features/onboarding/components/onboarding-host';
 import { FullScreenVisualizer } from '/@/renderer/features/player/components/full-screen-visualizer';
 import { MobileFullscreenPlayer } from '/@/renderer/features/player/components/mobile-fullscreen-player';
 import { PageContainerSkeleton } from '/@/renderer/features/shared/components/page-skeletons';
@@ -13,6 +14,7 @@ import { MobileSidebar } from '/@/renderer/features/sidebar/components/mobile-si
 import { PlayerBar } from '/@/renderer/layouts/default-layout/player-bar';
 import { WindowBar } from '/@/renderer/layouts/window-bar';
 import { useFullScreenPlayerOverlayState, useWindowBarStyle } from '/@/renderer/store';
+import { useAwaitingOnboarding } from '/@/renderer/store/onboarding.store';
 import { ActionIcon } from '/@/shared/components/action-icon/action-icon';
 import { Drawer } from '/@/shared/components/drawer/drawer';
 import { useDisclosure } from '/@/shared/hooks/use-disclosure';
@@ -29,12 +31,16 @@ export const MobileLayout = ({ shell }: MobileLayoutProps) => {
         visualizerExpanded: isFullScreenVisualizerExpanded,
     } = useFullScreenPlayerOverlayState();
     const windowBarStyle = useWindowBarStyle();
+    const awaitingOnboarding = useAwaitingOnboarding();
+    const hideAppForOnboarding = !shell && awaitingOnboarding;
 
     return (
         <>
             <div
+                aria-hidden={hideAppForOnboarding || undefined}
                 className={clsx(styles.layout, {
                     [styles.macos]: windowBarStyle === Platform.MACOS,
+                    [styles.onboardingHidden]: hideAppForOnboarding,
                     [styles.windows]: windowBarStyle === Platform.WINDOWS,
                 })}
                 id="mobile-layout"
@@ -92,6 +98,7 @@ export const MobileLayout = ({ shell }: MobileLayoutProps) => {
                     </div>
                 )}
             </AnimatePresence>
+            {!shell && <OnboardingHost />}
             <ContextMenuController.Root />
         </>
     );

@@ -4,7 +4,7 @@ import fsSync from 'node:fs';
 import {
     getSavedLocalRoots,
     readLocalTrackArtwork,
-    resolveLocalStreamInfo,
+    resolveLocalStreamInfoAsync,
     scanLocalSources,
 } from '../services/local-library.service';
 
@@ -47,14 +47,14 @@ localRouter.get('/local/artwork', async (req: Request, res: Response): Promise<v
 });
 
 // GET /api/local/stream?path=... or ?id=... (with byte-range seeking support)
-localRouter.get('/local/stream', (req: Request, res: Response): void => {
+localRouter.get('/local/stream', async (req: Request, res: Response): Promise<void> => {
     const target = (req.query.path as string) || (req.query.id as string) || '';
     if (!target) {
         res.status(400).json({ error: 'path or id is required' });
         return;
     }
 
-    const info = resolveLocalStreamInfo(target);
+    const info = await resolveLocalStreamInfoAsync(target);
     if (!info) {
         res.status(404).json({ error: 'Local track not found or access denied' });
         return;

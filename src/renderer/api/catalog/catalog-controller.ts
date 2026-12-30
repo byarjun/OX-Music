@@ -2,6 +2,7 @@ import axios from 'axios';
 import isElectron from 'is-electron';
 import { useCallback, useEffect, useState } from 'react';
 
+import { normalizeLyricsOffsetMs } from '../../../shared/utils/lyrics-offset';
 import { OX_STORAGE_KEYS, OX_STORAGE_PREFIXES } from '../../utils/legacy-storage-migration';
 import {
     getOxArtistCoverOverride,
@@ -57,6 +58,15 @@ import {
     StructuredLyric,
 } from '/@/shared/types/domain-types';
 import { ServerFeature } from '/@/shared/types/features-types';
+import {
+    isLocalBackendMediaUrl,
+    refreshLocalBackendToken,
+    refreshLocalTokensInPlaylist,
+    refreshLocalTokensInSong,
+    stripLocalBackendToken,
+    stripLocalTokensFromPlaylist,
+    stripLocalTokensFromSong,
+} from '/@/shared/utils/local-backend-url';
 import { resolveSongVideoId } from '/@/shared/utils/youtube-video-id';
 
 const OX_API_BASE =
@@ -68,11 +78,20 @@ const OX_UPSTREAM_TIMEOUT_MS = 12_000;
 
 function appendBackendTokenParam(url: string): string {
     const token = getBackendAuthToken();
+    if (isLocalBackendMediaUrl(url)) {
+        return refreshLocalBackendToken(url, token);
+    }
     if (!token) {
         return url;
     }
-    const separator = url.includes('?') ? '&' : '?';
-    return `${url}${separator}token=${encodeURIComponent(token)}`;
+    try {
+        const parsed = new URL(url);
+        parsed.searchParams.set('token', token);
+        return parsed.toString();
+    } catch {
+        const separator = url.includes('?') ? '&' : '?';
+        return `${url}${separator}token=${encodeURIComponent(token)}`;
+    }
 }
 
 function getBackendAuthToken(): string {
@@ -376,11 +395,10 @@ export async function fetchOxLocalLibrary(): Promise<OxLocalLibraryData> {
     const nowIso = new Date().toISOString();
 
     const entries: OxLocalTrackEntry[] = rawSongs.map((raw) => {
-        const imageUrl = raw.hasArtwork
-            ? appendBackendTokenParam(
-                  `${OX_API_BASE}/local/artwork?path=${encodeURIComponent(raw.path)}`,
-              )
+        const tokenFreeImageUrl = raw.hasArtwork
+            ? `${OX_API_BASE}/local/artwork?path=${encodeURIComponent(raw.path)}`
             : null;
+        const imageUrl = tokenFreeImageUrl ? refreshLocalBackendToken(tokenFreeImageUrl) : null;
         const artistList = raw.artists?.length
             ? raw.artists
             : [raw.artist || raw.albumArtist || 'Unknown Artist'];
@@ -610,7 +628,9 @@ export function getOxAlbumHistory(): OxAlbumHistoryEntry[] {
                     'Album',
                 albumId,
                 firstPlayedAt: Number(r.firstPlayedAt) || Date.now(),
-                imageUrl: upgradeThumbnailUrl(rawImage, 'square') || rawImage || null,
+                imageUrl: rawImage
+                    ? refreshLocalBackendToken(upgradeThumbnailUrl(rawImage, 'square') || rawImage)
+                    : null,
                 lastPlayedAt: Number(r.lastPlayedAt) || Date.now(),
                 lastTrackId: typeof r.lastTrackId === 'string' ? r.lastTrackId : null,
                 lastTrackName: typeof r.lastTrackName === 'string' ? r.lastTrackName : null,
@@ -862,7 +882,7 @@ export function recordOxSongPlay(
             firstPlayedAt: existing?.firstPlayedAt ?? now,
             lastPlayedAt: now,
             playCount: (existing?.playCount ?? 0) + (opts?.submission ? 0 : 1),
-            song: resolved,
+            song: stripLocalTokensFromSong(resolved),
             totalPlayMs: (existing?.totalPlayMs ?? 0) + Math.max(0, opts?.playedMs ?? 0),
         };
 
@@ -962,6 +982,30 @@ export function resolvePlaylistAutoCoverMeta(
         imageId: firstSong?.imageId || null,
         imageUrl: firstCoverUrl,
     };
+}
+
+export async function saveOxLyricsOffset(params: {
+    offsetMs: number;
+    query?: Record<string, unknown>;
+    trackKey?: string;
+}): Promise<boolean> {
+    const cleanOffset = normalizeLyricsOffsetMs(params.offsetMs);
+    const trimmedKey = typeof params.trackKey === 'string' ? params.trackKey.trim() : '';
+    if (cleanOffset === null || (!trimmedKey && !params.query)) {
+        return false;
+    }
+
+    try {
+        await axios.post(`${OX_API_BASE}/lyrics/offset`, {
+            offsetMs: cleanOffset,
+            ...(params.query ? { query: params.query } : {}),
+            ...(trimmedKey ? { trackKey: trimmedKey } : {}),
+        });
+        return true;
+    } catch (error) {
+        logger.warn('Failed to persist lyrics offset to backend', { error });
+        return false;
+    }
 }
 
 export function toggleOxFavoriteAlbum(album: Album): boolean {
@@ -1195,7 +1239,9 @@ function getStoredPlaylists(): Playlist[] {
         const parsed = JSON.parse(raw);
         if (!Array.isArray(parsed)) return [];
         // Only return playlists explicitly created by the user (prefixed with pl_)
-        return parsed.filter((p: any) => typeof p?.id === 'string' && p.id.startsWith('pl_'));
+        return parsed
+            .filter((p: any) => typeof p?.id === 'string' && p.id.startsWith('pl_'))
+            .map((p: Playlist) => refreshLocalTokensInPlaylist(p));
     } catch {
         backupCorruptStorageValue(STORAGE_KEY_PLAYLISTS, raw);
         return [];
@@ -1210,7 +1256,7 @@ function hydrateStoredOxSong(item: unknown): null | Song {
 
     if (typeof raw.name === 'string' && Array.isArray(raw.artists)) {
         const song = raw as unknown as Song & { shareLink?: string };
-        return {
+        return refreshLocalTokensInSong({
             ...song,
             _serverId: song._serverId || OX_CATALOG_SERVER_ID,
             videoId: resolveSongVideoId({
@@ -1219,7 +1265,7 @@ function hydrateStoredOxSong(item: unknown): null | Song {
                 shareLink: song.shareLink,
                 videoId: song.videoId,
             }),
-        };
+        });
     }
 
     const artistNames =
@@ -1304,7 +1350,10 @@ function saveStoredFavoriteArtists(artists: AlbumArtist[]): void {
 
 function saveStoredFavorites(songs: Song[]): void {
     try {
-        localStorage.setItem(STORAGE_KEY_FAVORITES, JSON.stringify(songs));
+        localStorage.setItem(
+            STORAGE_KEY_FAVORITES,
+            JSON.stringify(songs.map(stripLocalTokensFromSong)),
+        );
         window.dispatchEvent(new CustomEvent('ox:favorites-updated'));
     } catch (e) {
         console.error('Failed to save favorites to localStorage', e);
@@ -1313,7 +1362,10 @@ function saveStoredFavorites(songs: Song[]): void {
 
 function saveStoredPlaylists(playlists: Playlist[]): void {
     try {
-        localStorage.setItem(STORAGE_KEY_PLAYLISTS, JSON.stringify(playlists));
+        localStorage.setItem(
+            STORAGE_KEY_PLAYLISTS,
+            JSON.stringify(playlists.map(stripLocalTokensFromPlaylist)),
+        );
         window.dispatchEvent(new CustomEvent('ox:playlists-updated'));
     } catch (e) {
         console.error('Failed to save playlists to localStorage', e);
@@ -1324,7 +1376,7 @@ function saveStoredPlaylistSongs(playlistId: string, songs: Song[]): void {
     try {
         localStorage.setItem(
             `${STORAGE_PREFIX_PLAYLIST_SONGS}${playlistId}`,
-            JSON.stringify(songs),
+            JSON.stringify(songs.map(stripLocalTokensFromSong)),
         );
         window.dispatchEvent(new CustomEvent('ox:playlists-updated'));
     } catch (e) {
@@ -1629,7 +1681,11 @@ function upsertOxAlbumHistoryEntry(
             albumArtistName: artistName || existing?.albumArtistName || 'Album',
             albumId: canonicalAlbumId,
             firstPlayedAt: existing?.firstPlayedAt ?? now,
-            imageUrl: upgradeThumbnailUrl(nextImageRaw, 'square') || nextImageRaw || null,
+            imageUrl: nextImageRaw
+                ? stripLocalBackendToken(
+                      upgradeThumbnailUrl(nextImageRaw, 'square') || nextImageRaw,
+                  )
+                : null,
             lastPlayedAt: now,
             lastTrackId: incomingSongId ?? existing?.lastTrackId ?? null,
             lastTrackName: opts?.song?.name || existing?.lastTrackName || null,
@@ -1645,7 +1701,16 @@ function upsertOxAlbumHistoryEntry(
         };
 
         const updated = [nextEntry, ...filtered].slice(0, MAX_ALBUM_HISTORY_ENTRIES);
-        localStorage.setItem(STORAGE_KEY_ALBUM_HISTORY, JSON.stringify(updated));
+        localStorage.setItem(
+            STORAGE_KEY_ALBUM_HISTORY,
+            JSON.stringify(
+                updated.map((entry) =>
+                    entry.imageUrl
+                        ? { ...entry, imageUrl: stripLocalBackendToken(entry.imageUrl) }
+                        : entry,
+                ),
+            ),
+        );
         if (!opts?.silentEvent) {
             window.dispatchEvent(new CustomEvent('ox:history-updated'));
         }
@@ -2606,15 +2671,17 @@ export function prefetchOxVideoInfo(songId: string): void {
 
 export function preloadOxImageUrl(url?: null | string): void {
     if (!url) return;
-    void preloadPortraitUrl(upgradeThumbnailUrl(url) || url);
+    const resolved = refreshLocalBackendToken(upgradeThumbnailUrl(url) || url);
+    void preloadPortraitUrl(resolved);
 }
 
 function cacheImageUrl(id: string, url: null | string | undefined): void {
     if (!id || !url) return;
-    if (memoryImageCache.get(id) === url) return;
-    memoryImageCache.set(id, url);
+    const tokenFreeUrl = stripLocalBackendToken(url);
+    if (memoryImageCache.get(id) === tokenFreeUrl) return;
+    memoryImageCache.set(id, tokenFreeUrl);
     const parsed = loadImageCache();
-    parsed.set(id, url);
+    parsed.set(id, tokenFreeUrl);
     if (imageCacheFlushTimer === null) {
         imageCacheFlushTimer = setTimeout(flushImageCache, 1000);
     }
@@ -2781,13 +2848,14 @@ function getCachedImageUrl(id: string): null | string {
     if (!id) return null;
     const mem = memoryImageCache.get(id);
     if (mem !== undefined) {
-        return mem;
+        return refreshLocalBackendToken(mem);
     }
     const parsed = loadImageCache();
     const cached = parsed.get(id);
     if (cached) {
-        memoryImageCache.set(id, cached);
-        return cached;
+        const tokenFree = stripLocalBackendToken(cached);
+        memoryImageCache.set(id, tokenFree);
+        return refreshLocalBackendToken(tokenFree);
     }
     return null;
 }
@@ -2890,7 +2958,7 @@ function loadImageCache(): BoundedMap<string, string> {
         if (parsed && typeof parsed === 'object') {
             for (const [k, v] of Object.entries(parsed)) {
                 if (typeof v === 'string') {
-                    next.set(k, v);
+                    next.set(k, stripLocalBackendToken(v));
                 }
             }
         }
@@ -3703,7 +3771,10 @@ export const OxCatalogController: InternalControllerEndpoint = {
     },
 
     getDownloadUrl: ({ query }) => {
-        const song = cachedSongs.get(query.id);
+        if (!query.id || query.id.startsWith('local_')) {
+            return '';
+        }
+        const song = getCachedOxSong(query.id);
         const artist = song?.artists?.[0]?.name || song?.artistName;
         const baseName = artist && song?.name ? `${artist} - ${song.name}` : song?.name;
         // Prefer m4a so embedded cover art and tags work across players and file managers.
@@ -3861,9 +3932,12 @@ export const OxCatalogController: InternalControllerEndpoint = {
         url = upgradeThumbnailUrl(url, isArtistImage ? 'artist' : 'square');
         cacheImageUrl(query.id, url);
 
+        const cacheKey = stripLocalBackendToken(url);
+        const resolvedUrl = refreshLocalBackendToken(url);
+
         return {
-            cacheKey: url,
-            url,
+            cacheKey,
+            url: resolvedUrl,
         };
     },
 
@@ -3899,27 +3973,29 @@ export const OxCatalogController: InternalControllerEndpoint = {
             (!isWeeknd ? getCachedImageUrl(raw) : null) ||
             getOxArtistCoverOverride(raw, knownArtistName);
         if (fromCache) {
-            return upgradeThumbnailUrl(fromCache, isArtistUrl(fromCache) ? 'artist' : 'square');
+            return refreshLocalBackendToken(
+                upgradeThumbnailUrl(fromCache, isArtistUrl(fromCache) ? 'artist' : 'square'),
+            );
         }
 
         const fromSong = cachedSongs.get(raw)?.imageUrl;
-        if (fromSong) return upgradeThumbnailUrl(fromSong);
+        if (fromSong) return refreshLocalBackendToken(upgradeThumbnailUrl(fromSong));
         const fromAlbum = cachedAlbums.get(raw)?.imageUrl;
-        if (fromAlbum) return upgradeThumbnailUrl(fromAlbum);
+        if (fromAlbum) return refreshLocalBackendToken(upgradeThumbnailUrl(fromAlbum));
         const fromArtist = cachedArtists.get(raw)?.imageUrl;
-        if (fromArtist) return upgradeThumbnailUrl(fromArtist, 'artist');
+        if (fromArtist) return refreshLocalBackendToken(upgradeThumbnailUrl(fromArtist, 'artist'));
         const fromPlaylist = cachedPlaylists.get(raw)?.imageUrl;
-        if (fromPlaylist) return upgradeThumbnailUrl(fromPlaylist);
+        if (fromPlaylist) return refreshLocalBackendToken(upgradeThumbnailUrl(fromPlaylist));
 
         if (raw.startsWith('pl_')) {
             const pl = getStoredPlaylists().find((p) => p.id === raw);
-            if (pl?.imageUrl) return upgradeThumbnailUrl(pl.imageUrl);
+            if (pl?.imageUrl) return refreshLocalBackendToken(upgradeThumbnailUrl(pl.imageUrl));
         }
 
         if (raw.startsWith('album_')) {
             const sid = raw.replace('album_', '');
             const songImg = cachedSongs.get(sid)?.imageUrl || getCachedImageUrl(sid);
-            if (songImg) return upgradeThumbnailUrl(songImg);
+            if (songImg) return refreshLocalBackendToken(upgradeThumbnailUrl(songImg));
             if (sid.length === 11) return `https://i.ytimg.com/vi/${sid}/hqdefault.jpg`;
         }
 

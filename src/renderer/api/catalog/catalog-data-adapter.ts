@@ -1,3 +1,4 @@
+import { normalizeLyricsOffsetMs } from '../../../shared/utils/lyrics-offset';
 import { OX_STORAGE_KEYS } from '../../utils/legacy-storage-migration';
 
 import { parseLrcToSynchronizedLyrics } from '/@/renderer/features/lyrics/api/lyrics-utils';
@@ -97,6 +98,7 @@ export interface OxLyricsResult {
     source: string;
     synced: boolean;
     syncedLyrics?: null | OxLyricsLine[];
+    trackKey?: string;
     wordSynced?: boolean;
 }
 
@@ -921,10 +923,11 @@ export const mapOxLyricsToStructuredLyrics = (
                     };
                 }),
                 name: songTitle,
-                offsetMs: result.offsetMs ?? 0,
+                offsetMs: normalizeLyricsOffsetMs(result.offsetMs),
                 remote: false,
                 source: result.source || 'OX Lyrics',
                 synced: true,
+                trackKey: result.trackKey,
             },
         ];
     }
@@ -940,10 +943,11 @@ export const mapOxLyricsToStructuredLyrics = (
                     lang: 'en',
                     lyrics: formatted,
                     name: songTitle,
-                    offsetMs: 0,
+                    offsetMs: normalizeLyricsOffsetMs(result.offsetMs),
                     remote: false,
                     source: result.source || 'OX Lyrics',
                     synced: true,
+                    trackKey: result.trackKey,
                 },
             ];
         }
@@ -960,10 +964,11 @@ export const mapOxLyricsToStructuredLyrics = (
                 lang: 'en',
                 lyrics: text,
                 name: songTitle,
-                offsetMs: 0,
+                offsetMs: normalizeLyricsOffsetMs(result.offsetMs),
                 remote: false,
                 source: result.source === 'lrclib' ? 'LRCLIB' : 'YouTube',
                 synced: false,
+                trackKey: result.trackKey,
             },
         ];
     }

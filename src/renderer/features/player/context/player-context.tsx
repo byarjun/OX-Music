@@ -190,6 +190,7 @@ export const PlayerProvider = ({ children }: { children: React.ReactNode }) => {
     const queryClient = useQueryClient();
     const storeActions = usePlayerActions();
     const timeoutIds = useRef<null | Record<string, ReturnType<typeof setTimeout>>>({});
+    const replaceRequestGenerationRef = useRef(0);
 
     const [doNotShowAgain, setDoNotShowAgain] = useLocalStorage({
         defaultValue: false,
@@ -294,6 +295,9 @@ export const PlayerProvider = ({ children }: { children: React.ReactNode }) => {
             });
 
             const addToQueue = () => {
+                if (isReplaceQueueType(type)) {
+                    replaceRequestGenerationRef.current += 1;
+                }
                 if (typeof type === 'object' && 'edge' in type && type.edge !== null) {
                     const edge = type.edge === 'top' ? 'top' : 'bottom';
 
@@ -348,6 +352,23 @@ export const PlayerProvider = ({ children }: { children: React.ReactNode }) => {
         ) => {
             let toastId: null | string = null;
             const fetchId = nanoid();
+            const isReplace = isReplaceQueueType(type);
+            const requestGen = isReplace ? ++replaceRequestGenerationRef.current : null;
+            const fetchQueryKey = queryKeys.player.fetch({ id, itemType, serverId });
+            const isStaleRequest = () =>
+                requestGen !== null && requestGen !== replaceRequestGenerationRef.current;
+
+            const clearFetchFeedback = () => {
+                const timer = timeoutIds.current?.[fetchId];
+                if (timer !== undefined) {
+                    clearTimeout(timer);
+                    delete timeoutIds.current?.[fetchId];
+                }
+                if (toastId) {
+                    toast.hide(toastId);
+                    toastId = null;
+                }
+            };
 
             timeoutIds.current = {
                 ...timeoutIds.current,
@@ -362,8 +383,8 @@ export const PlayerProvider = ({ children }: { children: React.ReactNode }) => {
                             });
 
                             queryClient.cancelQueries({
-                                exact: false,
-                                queryKey: queryKeys.player.fetch(),
+                                exact: true,
+                                queryKey: fetchQueryKey,
                             });
                         },
                         title: t('player.playbackFetchInProgress'),
@@ -382,14 +403,14 @@ export const PlayerProvider = ({ children }: { children: React.ReactNode }) => {
                             itemType,
                         });
                     },
-                    queryKey: queryKeys.player.fetch(),
+                    queryKey: fetchQueryKey,
                     staleTime: 0,
                 });
 
-                clearTimeout(timeoutIds.current[fetchId] as ReturnType<typeof setTimeout>);
-                delete timeoutIds.current[fetchId];
-                if (toastId) {
-                    toast.hide(toastId);
+                clearFetchFeedback();
+
+                if (isStaleRequest()) {
+                    return;
                 }
 
                 let sortedSongs: Song[] = [];
@@ -456,6 +477,9 @@ export const PlayerProvider = ({ children }: { children: React.ReactNode }) => {
                               : { contextId: id[0] ?? null, type: 'collection' };
 
                 const addToQueue = () => {
+                    if (isStaleRequest()) {
+                        return;
+                    }
                     if (
                         serverId === OX_CATALOG_SERVER_ID &&
                         itemType === LibraryItem.ALBUM &&
@@ -499,20 +523,16 @@ export const PlayerProvider = ({ children }: { children: React.ReactNode }) => {
                     addToQueue();
                 }
             } catch (err: any) {
-                if (instanceOfCancellationError(err)) {
+                if (instanceOfCancellationError(err) || isStaleRequest()) {
                     return;
-                }
-
-                clearTimeout(timeoutIds.current[fetchId] as ReturnType<typeof setTimeout>);
-                delete timeoutIds.current[fetchId];
-                if (toastId) {
-                    toast.hide(toastId);
                 }
 
                 toast.error({
                     message: err.message,
                     title: t('error.genericError') as string,
                 });
+            } finally {
+                clearFetchFeedback();
             }
         },
         [confirmQueueChange, queryClient, storeActions, t],

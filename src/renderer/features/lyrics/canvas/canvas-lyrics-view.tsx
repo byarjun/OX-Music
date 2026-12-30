@@ -4,6 +4,7 @@ import clsx from 'clsx';
 import isElectron from 'is-electron';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
+import { toSafeLyricsOffsetMs } from '../../../../shared/utils/lyrics-offset';
 import styles from './canvas-lyrics-view.module.css';
 
 import { normalizeLyrics } from '/@/renderer/features/lyrics/api/lyrics-utils';
@@ -110,7 +111,7 @@ export const CanvasLyricsView = ({
     const clockRef = useRef<null | ReturnType<typeof createLyricsClock>>(null);
     const freeTimerRef = useRef<null | number>(null);
     const pinTimerRef = useRef<null | number>(null);
-    const delayMsRef = useRef<number>(offsetMs ?? 0);
+    const delayMsRef = useRef<number>(toSafeLyricsOffsetMs(offsetMs, 0));
     const pausedRef = useRef<boolean>(paused);
     pausedRef.current = paused;
     const suspendedRef = useRef<boolean>(suspended);
@@ -378,7 +379,7 @@ export const CanvasLyricsView = ({
 
     // Sync per-song / global offset
     useEffect(() => {
-        delayMsRef.current = offsetMs ?? 0;
+        delayMsRef.current = toSafeLyricsOffsetMs(offsetMs, 0);
         if (!suspendedRef.current) {
             rendererRef.current?.invalidate();
         }

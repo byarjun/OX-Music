@@ -2,6 +2,7 @@ import isElectron from 'is-electron';
 import { useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { normalizeLyricsOffsetMs, toSafeLyricsOffsetMs } from '../../../shared/utils/lyrics-offset';
 import styles from './lyrics-actions.module.css';
 
 import { openLyricSearchModal } from '/@/renderer/features/lyrics/components/lyrics-search-form';
@@ -142,8 +143,14 @@ export const LyricsActions = ({
     const currentSong = usePlayerSong();
     const { sources } = useLyricsSettings();
 
+    const safeOffsetMs = toSafeLyricsOffsetMs(offsetMs, 0);
+
     const handleLyricOffset = (e: number | string) => {
-        onUpdateOffset(Number(e));
+        const normalized = normalizeLyricsOffsetMs(e);
+        if (normalized === null) {
+            return;
+        }
+        onUpdateOffset(normalized);
     };
 
     const isActionsDisabled = !currentSong;
@@ -555,7 +562,7 @@ export const LyricsActions = ({
                     aria-label="Decrease lyric offset"
                     disabled={isActionsDisabled}
                     icon="minus"
-                    onClick={() => handleLyricOffset(offsetMs - 50)}
+                    onClick={() => handleLyricOffset(safeOffsetMs - 50)}
                     tooltip={{
                         label: t('common.slower'),
                         openDelay: 0,
@@ -568,7 +575,7 @@ export const LyricsActions = ({
                         disabled={isActionsDisabled}
                         onChange={handleLyricOffset}
                         styles={{ input: { textAlign: 'center' } }}
-                        value={offsetMs || 0}
+                        value={safeOffsetMs}
                         width={70}
                     />
                 </Tooltip>
@@ -576,7 +583,7 @@ export const LyricsActions = ({
                     aria-label="Increase lyric offset"
                     disabled={isActionsDisabled}
                     icon="plus"
-                    onClick={() => handleLyricOffset(offsetMs + 50)}
+                    onClick={() => handleLyricOffset(safeOffsetMs + 50)}
                     tooltip={{
                         label: t('common.faster'),
                         openDelay: 0,

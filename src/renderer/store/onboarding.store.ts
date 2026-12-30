@@ -55,6 +55,23 @@ export function hasSavedLanguagePreference(): boolean {
     }
 }
 
+export function isAwaitingOnboardingState(params: {
+    completed: boolean;
+    displayName: string;
+    hasLanguages?: boolean;
+    welcomeOpen: boolean;
+}): boolean {
+    if (params.welcomeOpen) {
+        return true;
+    }
+    const hasValidName = isValidOnboardingName(params.displayName);
+    const hasLanguages = params.hasLanguages ?? hasSavedLanguagePreference();
+    if (!params.completed && !hasValidName && !hasLanguages) {
+        return true;
+    }
+    return !hasValidName && hasLanguages;
+}
+
 export function isValidOnboardingName(raw: string): boolean {
     const cleaned = sanitizeOnboardingName(raw);
     return Boolean(cleaned) && cleaned.toLowerCase() !== DEFAULT_DISPLAY_NAME.toLowerCase();
@@ -133,4 +150,16 @@ export function shouldAutoOpenWelcome(): boolean {
     // Only prompt on a fresh first install; users updating from older builds
     // already have saved preferences even if ox_onboarding_state was absent.
     return !hasSavedDisplayName() && !hasSavedLanguagePreference();
+}
+
+export function useAwaitingOnboarding(): boolean {
+    const welcomeOpen = useOnboardingStore((state) => state.welcomeOpen);
+    const completed = useOnboardingStore((state) => state.completed);
+    const displayName = useProfileStore((state) => state.displayName);
+
+    return isAwaitingOnboardingState({
+        completed,
+        displayName,
+        welcomeOpen,
+    });
 }

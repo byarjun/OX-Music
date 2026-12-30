@@ -3,6 +3,8 @@ import formatDuration from 'format-duration';
 import { useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { toSafeLyricsOffsetMs } from '../../../../shared/utils/lyrics-offset';
+
 import i18n from '/@/i18n/i18n';
 import { normalizeLyrics } from '/@/renderer/features/lyrics/api/lyrics-utils';
 import { Button } from '/@/shared/components/button/button';
@@ -181,7 +183,7 @@ export const LyricsExportForm = ({ lyrics, offsetMs, synced }: LyricsExportFormP
     const form = useForm<{ format: ExportFormat; offsetMs: number }>({
         initialValues: {
             format: synced ? (hasWordCues ? 'elrc' : 'lrc') : 'txt',
-            offsetMs,
+            offsetMs: toSafeLyricsOffsetMs(offsetMs, 0),
         },
     });
 
@@ -189,7 +191,7 @@ export const LyricsExportForm = ({ lyrics, offsetMs, synced }: LyricsExportFormP
         return exportMetadataFromModel(
             lyrics,
             form.values.format,
-            Number(form.values.offsetMs) || 0,
+            toSafeLyricsOffsetMs(form.values.offsetMs, 0),
             synced && form.values.format !== 'txt',
         );
     }, [form.values.format, form.values.offsetMs, lyrics, synced]);

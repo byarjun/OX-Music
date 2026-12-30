@@ -2,6 +2,7 @@ import type { Request, Response } from 'express';
 
 import type { ExportLyricsFormat, TrackQuery } from '../services/lyrics-v2/types';
 
+import { normalizeLyricsOffsetMs } from '../../../shared/utils/lyrics-offset';
 import { LyricsOrchestrator } from '../services/lyrics-v2/orchestrator';
 import { createDefaultRegistry } from '../services/lyrics-v2/registry';
 import {
@@ -142,16 +143,19 @@ export class LyricsController {
                 query?: TrackQuery;
                 trackKey?: string;
             };
-            const target = body.trackKey || body.query;
-            if (!target || typeof body.offsetMs !== 'number' || !Number.isFinite(body.offsetMs)) {
+            const target =
+                (typeof body.trackKey === 'string' && body.trackKey.trim()) || body.query;
+            const cleanOffset =
+                typeof body.offsetMs === 'number' ? normalizeLyricsOffsetMs(body.offsetMs) : null;
+            if (!target || cleanOffset === null) {
                 res.status(400).json({
                     error: 'Missing trackKey/query or finite numeric offsetMs',
                 });
                 return;
             }
             const orch = getSharedOrchestrator();
-            orch.setOffsetMs(target, body.offsetMs);
-            res.status(200).json({ offsetMs: Math.round(body.offsetMs), ok: true });
+            orch.setOffsetMs(target, cleanOffset);
+            res.status(200).json({ offsetMs: cleanOffset, ok: true });
         } catch (err: unknown) {
             const message = err instanceof Error ? err.message : String(err);
             res.status(500).json({ error: 'Failed to save track offset', message });

@@ -5,6 +5,7 @@ import { del, get, set } from 'idb-keyval';
 import mergeWith from 'lodash/mergeWith';
 
 import { logger } from '/@/renderer/utils/logger';
+import { stripLocalTokensFromSong } from '/@/shared/utils/local-backend-url';
 
 type PlayerStorePersistedSlice = {
     playbackContext?: unknown;
@@ -19,7 +20,7 @@ export function cleanQueueForPersistence(queue: QueueData): QueueData {
 
     for (const [id, song] of Object.entries(songs)) {
         if (allQueueIds.has(id)) {
-            cleanedSongs[id] = song;
+            cleanedSongs[id] = stripLocalTokensFromSong(song);
         }
     }
 

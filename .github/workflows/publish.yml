@@ -6,7 +6,42 @@ permissions:
 on: workflow_dispatch
 
 jobs:
+    prepare:
+        runs-on: ubuntu-latest
+        outputs:
+            tag: ${{ steps.release.outputs.tag }}
+        steps:
+            - name: Checkout git repo
+              uses: actions/checkout@v6
+
+            - name: Create or reuse draft release for tag
+              id: release
+              shell: bash
+              env:
+                  GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+              run: |
+                  set -euo pipefail
+                  VERSION=$(node -p "require('./package.json').version")
+                  TAG="v${VERSION}"
+                  if RELEASE_JSON=$(gh release view "$TAG" --json isDraft 2>/dev/null); then
+                    IS_DRAFT=$(node -e "const r = JSON.parse(process.argv[1]); console.log(Boolean(r.isDraft));" "$RELEASE_JSON")
+                    if [ "$IS_DRAFT" = "true" ]; then
+                      echo "Reusing existing draft release ${TAG}"
+                    else
+                      echo "::error::Release ${TAG} is already published; refusing to overwrite."
+                      exit 1
+                    fi
+                  else
+                    gh release create "$TAG" \
+                      --draft \
+                      --target "$GITHUB_SHA" \
+                      --title "OX Music ${TAG}" \
+                      --notes "Building Windows x64 and Linux x64 installers..."
+                  fi
+                  echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
     publish:
+        needs: prepare
         runs-on: ${{ matrix.os }}
 
         strategy:
@@ -63,7 +98,7 @@ jobs:
                   on_retry_command: pnpm cache delete
 
     checksums:
-        needs: publish
+        needs: [prepare, publish]
         runs-on: ubuntu-latest
         steps:
             - name: Checkout git repo
@@ -73,10 +108,10 @@ jobs:
               shell: bash
               env:
                   GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+                  RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
               run: |
                   set -euo pipefail
-                  VERSION=$(node -p "require('./package.json').version")
-                  TAG="v${VERSION}"
+                  TAG="${RELEASE_TAG}"
                   mkdir -p release-assets
                   gh release download "$TAG" \
                     --pattern "*.exe" \

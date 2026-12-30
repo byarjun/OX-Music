@@ -47,38 +47,27 @@ describe('Phase 2 Batch A regressions', () => {
         vi.clearAllMocks();
     });
 
-    it('remote and mpris unsubscribe only their own listeners on shared IPC channels', async () => {
-        const { remote } = await import('../src/preload/remote');
+    it('mpris unsubscribes only its own listeners on shared IPC channels', async () => {
         const { mpris } = await import('../src/preload/mpris');
 
-        const remotePos = vi.fn();
+        const otherPos = vi.fn();
         const mprisPos = vi.fn();
-        const remoteSeek = vi.fn();
         const mprisSeek = vi.fn();
-        const remoteVol = vi.fn();
         const mprisVol = vi.fn();
 
-        const unsubRemotePos = remote.requestPosition(remotePos);
+        ipcEmitter.on('request-position', otherPos);
         const unsubMprisPos = mpris.requestPosition(mprisPos);
-        const unsubRemoteSeek = remote.requestSeek(remoteSeek);
         const unsubMprisSeek = mpris.requestSeek(mprisSeek);
-        const unsubRemoteVol = remote.requestVolume(remoteVol);
         const unsubMprisVol = mpris.requestVolume(mprisVol);
-
-        unsubRemotePos();
-        unsubRemoteSeek();
-        unsubRemoteVol();
 
         ipcEmitter.emit('request-position', {}, { position: 42 });
         ipcEmitter.emit('request-seek', {}, { offset: 10 });
         ipcEmitter.emit('request-volume', {}, { volume: 65 });
 
-        expect(remotePos).not.toHaveBeenCalled();
-        expect(remoteSeek).not.toHaveBeenCalled();
-        expect(remoteVol).not.toHaveBeenCalled();
         expect(mprisPos).toHaveBeenCalledWith({ position: 42 });
         expect(mprisSeek).toHaveBeenCalledWith({ offset: 10 });
         expect(mprisVol).toHaveBeenCalledWith({ volume: 65 });
+        expect(otherPos).toHaveBeenCalledTimes(1);
 
         unsubMprisPos();
         unsubMprisSeek();
@@ -91,6 +80,7 @@ describe('Phase 2 Batch A regressions', () => {
         expect(mprisPos).toHaveBeenCalledTimes(1);
         expect(mprisSeek).toHaveBeenCalledTimes(1);
         expect(mprisVol).toHaveBeenCalledTimes(1);
+        expect(otherPos).toHaveBeenCalledTimes(2);
     });
 
     it('lyrics-clock throttles fallback querySelectorAll(audio) scans when no audio is active', async () => {

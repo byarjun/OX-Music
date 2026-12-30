@@ -1,6 +1,8 @@
 import isElectron from 'is-electron';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 
+import { toSafeLyricsOffsetMs } from '../../../../shared/utils/lyrics-offset';
+
 import {
     animateLyricsScrollTo,
     createAnimEngineState,
@@ -50,7 +52,7 @@ export const useSynchronizedLyricsBase = (settingsKey = 'default', offsetMs?: nu
         [displaySettings, lyricsSettings],
     );
 
-    const effectiveOffsetMs = offsetMs ?? 0;
+    const effectiveOffsetMs = toSafeLyricsOffsetMs(offsetMs, 0);
     const delayMsRef = useRef(effectiveOffsetMs);
     const followRef = useRef(settings.follow);
     const followScrollAlignmentRef = useRef(settings.followScrollAlignment);
@@ -177,7 +179,7 @@ export const useSynchronizedLyricsBase = (settingsKey = 'default', offsetMs?: nu
     }, [settings.lineLeadTimeMs]);
 
     useEffect(() => {
-        const newOffset = offsetMs ?? 0;
+        const newOffset = toSafeLyricsOffsetMs(offsetMs, 0);
         if (delayMsRef.current === newOffset) {
             return;
         }

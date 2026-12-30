@@ -42,14 +42,16 @@ import {
     stopAnalytics,
 } from './features/core/analytics/bootstrap';
 import { getMotionCoverFilePath } from './features/core/artwork/motion-cover';
+import { cleanupMpv } from './features/core/player';
 import { disableMediaKeys, enableMediaKeys } from './features/core/player/media-keys';
-import { shutdownServer } from './features/core/remote';
 import { store } from './features/core/settings';
 import { createUpdaterController } from './features/core/updater';
 import { canHandleVisualizerDisplayMedia } from './features/core/visualizer';
 import { ensureLinuxAppImageDesktopEntry } from './features/linux/desktop-integration';
+import { performAppRestart } from './lifecycle';
 import log from './logger';
 import MenuBuilder, { MenuPlaybackState } from './menu';
+import { createShutdownCoordinator } from './shutdown';
 import './features';
 import { hotkeyToElectronAccelerator } from './utils';
 import {
@@ -194,24 +196,25 @@ let currentRepeatMode: PlayerRepeat = PlayerRepeat.NONE;
 let currentSidebarCollapsed = false;
 let currentShuffleEnabled = false;
 
-let isWaitingForQuitAnalytics = false;
+const shutdownCoordinator = createShutdownCoordinator([
+    { name: 'analytics', run: () => stopAnalytics(), timeoutMs: 1500 },
+    { name: 'backend', run: () => stopBackendServer(), timeoutMs: 1500 },
+    { name: 'mpv', run: () => cleanupMpv(), timeoutMs: 4000 },
+]);
+
 app.on('before-quit', (event) => {
     forceQuit = true;
     resetSharedOrchestrator();
-    if (!isWaitingForQuitAnalytics) {
-        isWaitingForQuitAnalytics = true;
+    if (!shutdownCoordinator.isShutdownComplete()) {
         event.preventDefault();
-        stopBackendServer().catch(() => {});
-        Promise.race([
-            Promise.resolve(stopAnalytics()).catch(() => {}),
-            new Promise((resolve) => setTimeout(resolve, 1500)),
-        ]).finally(() => {
-            log.info('App quitting', { reason: exitFromTray ? 'tray' : 'before-quit' });
-            app.quit();
-        });
+        if (!shutdownCoordinator.isShuttingDown()) {
+            void shutdownCoordinator.run().finally(() => {
+                log.info('App quitting', { reason: exitFromTray ? 'tray' : 'before-quit' });
+                app.quit();
+            });
+        }
         return;
     }
-    stopBackendServer().catch(() => {});
     log.info('App quitting', { reason: exitFromTray ? 'tray' : 'before-quit' });
 });
 
@@ -322,6 +325,11 @@ export const showMainWindow = () => {
     mainWindow.show();
     mainWindow.focus();
     createWinThumbarButtons();
+};
+
+export const requestAppQuit = () => {
+    exitFromTray = true;
+    app.quit();
 };
 
 const getMainMenuState = (): MenuPlaybackState => ({
@@ -892,10 +900,7 @@ async function createWindow(first = true): Promise<void> {
 
     ipcMain.on('window-quit', () => {
         log.info('App quitting', { reason: 'window-quit' });
-        stopBackendServer().catch(() => {});
-        shutdownServer();
-        mainWindow?.close();
-        app.exit();
+        requestAppQuit();
     });
 
     ipcMain.handle('window-clear-cache', async () => {
@@ -903,18 +908,7 @@ async function createWindow(first = true): Promise<void> {
     });
 
     ipcMain.on('app-restart', () => {
-        // Fix for .AppImage
-        if (process.env.APPIMAGE) {
-            app.exit();
-            app.relaunch({
-                args: process.argv.slice(1).concat(['--appimage-extract-and-run']),
-                execPath: process.env.APPIMAGE,
-            });
-            app.exit(0);
-        } else {
-            app.relaunch();
-            app.exit(0);
-        }
+        performAppRestart(app, process.argv, process.env.APPIMAGE);
     });
 
     ipcMain.on('global-media-keys-enable', () => {
@@ -1153,11 +1147,6 @@ async function createWindow(first = true): Promise<void> {
             log.info('Main window hidden to tray');
             hideMainWindowToTray();
         }
-
-        if (forceQuit && !isInstallingUpdate) {
-            log.info('App quitting', { reason: 'forceQuit' });
-            app.exit();
-        }
     });
 
     mainWindow.on('minimize', () => {
@@ -1248,7 +1237,6 @@ async function createWindow(first = true): Promise<void> {
             });
     });
 
-    updaterController.registerIpcHandlers();
     updaterController.startOnLaunch();
 
     const theme = store.get('theme') as TitleTheme | undefined;
@@ -1635,6 +1623,7 @@ if (!singleInstance) {
                 });
             });
 
+            updaterController.registerIpcHandlers();
             createWindow();
             if (store.get('window_enable_tray', true)) {
                 createTray();
@@ -1652,7 +1641,9 @@ if (!singleInstance) {
 }
 
 // Register 'open-item' handler globally, ensuring it is only registered once
-if (!ipcMain.eventNames().includes('open-item')) {
+let openItemHandlerRegistered = false;
+if (!openItemHandlerRegistered) {
+    openItemHandlerRegistered = true;
     ipcMain.handle('open-item', async (_event, targetPath: string) => {
         const logDir = path.dirname(log.transports.file.getFile().path);
         const safePath = await assertAllowedLocalPath(targetPath, {
@@ -1675,7 +1666,9 @@ if (!ipcMain.eventNames().includes('open-item')) {
 }
 
 // Register 'open-application-directory' handler globally, ensuring it is only registered once
-if (!ipcMain.eventNames().includes('open-application-directory')) {
+let openAppDirHandlerRegistered = false;
+if (!openAppDirHandlerRegistered) {
+    openAppDirHandlerRegistered = true;
     ipcMain.handle('open-application-directory', async () => {
         const userDataPath = app.getPath('userData');
         shell.openPath(userDataPath);

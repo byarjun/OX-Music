@@ -105,6 +105,8 @@ export function createAnalyticsClient(deps: AnalyticsClientDeps) {
     let isPlaying = false;
     let isSuspended = false;
     let inFlight = false;
+    let accessStateSeq = 0;
+    let latestAppliedAccessSeq = 0;
     let pendingSync: null | { event: AnalyticsPingEvent; force: boolean } = null;
     let heartbeatIntervalSec = DEFAULT_HEARTBEAT_SEC;
     let backoffLevel = 0;
@@ -283,6 +285,7 @@ export function createAnalyticsClient(deps: AnalyticsClientDeps) {
         const osMeta = getOsInfo();
         const nickname = getStoredNickname();
         const deviceKey = getDeviceKey();
+        const reqSeq = ++accessStateSeq;
         const res = await postJson(
             '/v1/register',
             {
@@ -342,12 +345,18 @@ export function createAnalyticsClient(deps: AnalyticsClientDeps) {
                 deps.store.set(ANALYTICS_STORE_KEYS.deviceKeySynced, deviceKey);
             }
             const handle = data.publicHandle || res.headers.get('x-public-handle');
-            if (handle) {
-                setPublicHandle(handle);
-            }
             const remoteDisabled = res.headers.get('x-access-disabled');
-            if (remoteDisabled === '1' || remoteDisabled === '0') {
-                setAccessDisabled(remoteDisabled === '1');
+            if (
+                reqSeq >= latestAppliedAccessSeq &&
+                (handle || remoteDisabled === '1' || remoteDisabled === '0')
+            ) {
+                latestAppliedAccessSeq = reqSeq;
+                if (handle) {
+                    setPublicHandle(handle);
+                }
+                if (remoteDisabled === '1' || remoteDisabled === '0') {
+                    setAccessDisabled(remoteDisabled === '1');
+                }
             }
             syncUninstallMarker();
             const nextSec = clampHeartbeatSec(
@@ -465,6 +474,7 @@ export function createAnalyticsClient(deps: AnalyticsClientDeps) {
                 deviceKey && deps.store.get(ANALYTICS_STORE_KEYS.deviceKeySynced) !== deviceKey
                     ? deviceKey
                     : null;
+            const reqSeq = ++accessStateSeq;
             const res = await postJson(
                 '/v1/ping',
                 {
@@ -522,13 +532,19 @@ export function createAnalyticsClient(deps: AnalyticsClientDeps) {
                 return;
             }
             if (res.ok) {
-                const remoteHandle = res.headers.get('x-public-handle');
-                if (remoteHandle) {
-                    setPublicHandle(remoteHandle);
-                }
-                const remoteDisabled = res.headers.get('x-access-disabled');
-                if (remoteDisabled === '1' || remoteDisabled === '0') {
-                    setAccessDisabled(remoteDisabled === '1');
+                const isFreshAccessResponse = reqSeq >= latestAppliedAccessSeq;
+                if (isFreshAccessResponse) {
+                    const remoteHandle = res.headers.get('x-public-handle');
+                    const remoteDisabled = res.headers.get('x-access-disabled');
+                    if (remoteHandle || remoteDisabled === '1' || remoteDisabled === '0') {
+                        latestAppliedAccessSeq = reqSeq;
+                    }
+                    if (remoteHandle) {
+                        setPublicHandle(remoteHandle);
+                    }
+                    if (remoteDisabled === '1' || remoteDisabled === '0') {
+                        setAccessDisabled(remoteDisabled === '1');
+                    }
                 }
                 const remoteInterval = clampHeartbeatSec(res.headers.get('x-heartbeat-interval'));
                 if (remoteInterval !== null && remoteInterval !== heartbeatIntervalSec) {
@@ -538,12 +554,14 @@ export function createAnalyticsClient(deps: AnalyticsClientDeps) {
                 if (unsyncedDeviceKey && res.headers.get('x-device-key-synced') !== '0') {
                     deps.store.set(ANALYTICS_STORE_KEYS.deviceKeySynced, unsyncedDeviceKey);
                 }
-                lastSent = {
-                    dayUtc: todayUtc,
-                    isPlaying: playingState,
-                    nickname,
-                    sentAt: getNow(),
-                };
+                if (isFreshAccessResponse) {
+                    lastSent = {
+                        dayUtc: todayUtc,
+                        isPlaying: playingState,
+                        nickname,
+                        sentAt: getNow(),
+                    };
+                }
                 logInfo('Analytics ping sent', {
                     event,
                     isPlaying: playingState,
@@ -682,11 +700,13 @@ export function createAnalyticsClient(deps: AnalyticsClientDeps) {
     };
 
     const stop = async (): Promise<void> => {
+        const shouldFlushStop =
+            isPlaying || lastSent?.isPlaying === true || playbackDebounceTimer !== null;
         clearTimers();
         if (!isEnabled() || !getStoredToken()) {
             return;
         }
-        if (isPlaying) {
+        if (shouldFlushStop) {
             isPlaying = false;
             await sendPing('stop', { force: true, immediate: true, timeoutMs: QUIT_TIMEOUT_MS });
         }
@@ -694,9 +714,17 @@ export function createAnalyticsClient(deps: AnalyticsClientDeps) {
 
     const checkAccess = async () => {
         if (!isEnabled()) {
+            emitAccessState();
             return getAccessState();
         }
-        await sendPing(isPlaying ? 'heartbeat' : 'launch', { force: true });
+        // An explicit "Check again" click proves the system is awake even if Linux missed resume.
+        if (isSuspended) {
+            isSuspended = false;
+            syncHeartbeatTimer();
+        }
+        await sendPing(isPlaying ? 'heartbeat' : 'launch', { force: true, immediate: true });
+        // Always emit authoritative state so optimistic WebSocket push drift reconciles.
+        emitAccessState();
         return getAccessState();
     };
 

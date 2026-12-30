@@ -5,8 +5,10 @@ import { AnimatePresence, motion } from 'motion/react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { normalizeLyricsOffsetMs, toSafeLyricsOffsetMs } from '../../../shared/utils/lyrics-offset';
 import styles from './lyrics.module.css';
 
+import { saveOxLyricsOffset } from '/@/renderer/api/catalog/catalog-controller';
 import { queryKeys } from '/@/renderer/api/query-keys';
 import { eventEmitter } from '/@/renderer/events/event-emitter';
 import { translateLyrics } from '/@/renderer/features/lyrics/api/lyric-translate';
@@ -118,6 +120,7 @@ export const Lyrics = ({
         }
 
         previousSongIdRef.current = currentSongId;
+        setIndexState(0);
         clearTimeout(lyricsFetchTimeoutRef.current);
 
         if (!currentSongId) {
@@ -174,10 +177,10 @@ export const Lyrics = ({
         }
         eventEmitter.emit('PLAYER_LYRICS_FETCHED', {
             lyrics: data.selected,
-            offsetMs: data.selectedOffsetMs,
+            offsetMs: toSafeLyricsOffsetMs(data.selectedOffsetMs, delayMs),
             synced: data.selectedSynced,
         });
-    }, [data, suspended]);
+    }, [data, delayMs, suspended]);
 
     const indexToUse = data?.selectedStructuredIndex ?? index;
     useEffect(() => {
@@ -569,29 +572,55 @@ export const Lyrics = ({
     const handleUpdateOffset = useCallback(
         (offsetMs: number) => {
             if (!currentSong || !lyricsKey) return;
+            const cleanOffset = normalizeLyricsOffsetMs(offsetMs);
+            if (cleanOffset === null) return;
 
             if (isElectron()) {
                 void window.api.lyrics.setOffsetV2?.({
-                    offsetMs,
+                    offsetMs: cleanOffset,
                     queryOrKey: songToV2Query(currentSong),
+                });
+            } else {
+                const trackKey =
+                    data?.remoteAuto?.trackKey ||
+                    (lyrics && 'trackKey' in lyrics ? lyrics.trackKey : undefined);
+                void saveOxLyricsOffset({
+                    offsetMs: cleanOffset,
+                    query: songToV2Query(currentSong),
+                    trackKey,
                 });
             }
 
             queryClient.setQueryData<LyricsQueryResult>(lyricsKey, (prev) => {
                 if (!prev) return prev;
-                const updated = { ...prev, selectedOffsetMs: offsetMs };
+                const updated: LyricsQueryResult = {
+                    ...prev,
+                    selectedOffsetMs: cleanOffset,
+                };
+                if (prev.remoteAuto) {
+                    updated.remoteAuto = {
+                        ...prev.remoteAuto,
+                        offsetMs: cleanOffset,
+                    };
+                }
+                if (prev.overrideData) {
+                    updated.overrideData = {
+                        ...prev.overrideData,
+                        offsetMs: cleanOffset,
+                    };
+                }
                 if (Array.isArray(prev.local) && prev.local.length > 0) {
                     const idx = Math.min(indexToUse, prev.local.length - 1);
                     updated.local = [...prev.local];
                     updated.local[idx] = {
                         ...updated.local[idx],
-                        offsetMs,
+                        offsetMs: cleanOffset,
                     };
                 }
                 return updated;
             });
         },
-        [currentSong, indexToUse, lyricsKey],
+        [currentSong, data?.remoteAuto?.trackKey, indexToUse, lyrics, lyricsKey],
     );
 
     const setIndex = useCallback(
@@ -600,26 +629,20 @@ export const Lyrics = ({
             if (!lyricsKey || !data) return;
             const { selected: nextSelected, selectedSynced: nextSynced } =
                 computeSelectedFromResult(data, preferLocalLyrics, newIndex);
-            const nextOffset = getDisplayOffset(
-                nextSelected,
-                data.selectedOffsetMs,
-                newIndex,
-                data.local,
-                delayMs,
-            );
+            const cleanStoredOffset = normalizeLyricsOffsetMs(data.selectedOffsetMs);
             queryClient.setQueryData<LyricsQueryResult>(lyricsKey, (prev) =>
                 prev
                     ? {
                           ...prev,
                           selected: nextSelected,
-                          selectedOffsetMs: nextOffset,
+                          selectedOffsetMs: cleanStoredOffset,
                           selectedStructuredIndex: newIndex,
                           selectedSynced: nextSynced,
                       }
                     : prev,
             );
         },
-        [data, delayMs, lyricsKey, preferLocalLyrics],
+        [data, lyricsKey, preferLocalLyrics],
     );
 
     const handleOnRemoveLyric = useCallback(async () => {

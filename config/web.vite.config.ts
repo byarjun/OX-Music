@@ -158,7 +158,6 @@ export default defineConfig({
                 rootDir,
                 './src/main/features/core/lyrics/furigana.ts',
             ),
-            '/@/remote': path.resolve(rootDir, './src/remote'),
             '/@/renderer': path.resolve(rootDir, './src/renderer'),
             '/@/shared': path.resolve(rootDir, './src/shared'),
             path: path.resolve(rootDir, './src/renderer/shims/path.ts'),

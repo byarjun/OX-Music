@@ -25,6 +25,7 @@ import {
     useSettingsStoreActions,
     useZoomFactor,
 } from '/@/renderer/store';
+import { useAccessDisabled } from '/@/renderer/store/access.store';
 
 interface ResponsiveLayoutProps {
     shell?: boolean;
@@ -41,6 +42,7 @@ const ResponsiveLayoutBase = ({ shell }: ResponsiveLayoutProps) => {
 };
 
 export const ResponsiveLayout = ({ shell }: ResponsiveLayoutProps) => {
+    const accessDisabled = useAccessDisabled();
     // Prevent mouse clicks on buttons/cards from leaving focus rings or Spacebar re-activation
     useEffect(() => {
         const handlePointerClick = (event: MouseEvent) => {
@@ -68,7 +70,7 @@ export const ResponsiveLayout = ({ shell }: ResponsiveLayoutProps) => {
     return (
         <>
             <ResponsiveLayoutBase shell={shell} />
-            {!shell && (
+            {!shell && !accessDisabled && (
                 <Suspense fallback={null}>
                     <FullScreenVideoOverlay />
                 </Suspense>
@@ -244,11 +246,12 @@ const LyricsFullScreenSync = ({ shell }: ResponsiveLayoutProps) => {
 
 const VideoFullScreenSync = ({ shell }: ResponsiveLayoutProps) => {
     const currentSong = usePlayerSong();
+    const accessDisabled = useAccessDisabled();
     const { setStore } = useFullScreenPlayerStoreActions();
     const lastTrackedUniqueIdRef = useRef<string | undefined>(undefined);
 
     useEffect(() => {
-        if (shell) return;
+        if (shell || accessDisabled) return;
         const uniqueId = currentSong?._uniqueId;
         if (!uniqueId) {
             lastTrackedUniqueIdRef.current = undefined;
@@ -270,7 +273,7 @@ const VideoFullScreenSync = ({ shell }: ResponsiveLayoutProps) => {
                 setStore({ videoExpanded: false });
             }
         }
-    }, [currentSong?._isVideo, currentSong?._uniqueId, setStore, shell]);
+    }, [accessDisabled, currentSong?._isVideo, currentSong?._uniqueId, setStore, shell]);
 
     return null;
 };

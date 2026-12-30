@@ -109,6 +109,7 @@ const allowedRoots = new Set<string>();
 const excludedFiles = new Set<string>();
 const trackPathById = new Map<string, string>();
 const artworkCache = new Map<string, null | { buffer: Buffer; mimeType: string }>();
+let pendingTrackIndexBuild: null | Promise<void> = null;
 
 export async function addLocalRoots(pathsToAdd: string[]): Promise<string[]> {
     for (const raw of pathsToAdd) {
@@ -151,6 +152,12 @@ export function getSavedLocalRoots(): string[] {
 
 export async function initializeLocalLibraryConfig(configFilePath: string): Promise<void> {
     rootsConfigPath = normalizeResolvedPath(configFilePath);
+    allowedRoots.clear();
+    excludedFiles.clear();
+    trackPathById.clear();
+    artworkCache.clear();
+    pendingTrackIndexBuild = null;
+
     let raw: string;
     try {
         raw = await fs.readFile(rootsConfigPath, 'utf8');
@@ -162,19 +169,47 @@ export async function initializeLocalLibraryConfig(configFilePath: string): Prom
     try {
         const parsed = JSON.parse(raw);
         if (Array.isArray(parsed?.roots)) {
-            allowedRoots.clear();
             for (const entry of parsed.roots) {
                 if (typeof entry === 'string' && entry.trim()) {
                     allowedRoots.add(normalizeResolvedPath(entry));
                 }
             }
         }
-        excludedFiles.clear();
         if (Array.isArray(parsed?.excludedFiles)) {
             for (const entry of parsed.excludedFiles) {
                 if (typeof entry === 'string' && entry.trim()) {
                     excludedFiles.add(normalizeResolvedPath(entry));
                 }
+            }
+        }
+        if (parsed?.tracks && typeof parsed.tracks === 'object' && !Array.isArray(parsed.tracks)) {
+            for (const [id, rawPath] of Object.entries(parsed.tracks)) {
+                if (
+                    typeof id !== 'string' ||
+                    !id.startsWith('local_') ||
+                    typeof rawPath !== 'string' ||
+                    !rawPath.trim() ||
+                    rawPath.includes('\0')
+                ) {
+                    continue;
+                }
+                const trimmedPath = rawPath.trim();
+                const normalizedPath = normalizeResolvedPath(trimmedPath);
+                if (!isSupportedAudioFile(normalizedPath)) {
+                    continue;
+                }
+                const allowed = isAllowedLocalPathSync(normalizedPath, Array.from(allowedRoots));
+                if (!allowed || isExcludedLocalPath(allowed)) {
+                    continue;
+                }
+                if (
+                    id !== hashId('local', normalizedPath) &&
+                    id !== hashId('local', allowed) &&
+                    id !== hashId('local', trimmedPath)
+                ) {
+                    continue;
+                }
+                trackPathById.set(id, allowed);
             }
         }
     } catch {
@@ -188,7 +223,8 @@ export async function initializeLocalLibraryConfig(configFilePath: string): Prom
 }
 
 export function isAllowedLocalPath(candidatePath: string): boolean {
-    return isAllowedLocalPathSync(candidatePath, Array.from(allowedRoots)) !== null;
+    const resolved = isAllowedLocalPathSync(candidatePath, Array.from(allowedRoots));
+    return resolved !== null && !isExcludedLocalPath(resolved);
 }
 
 export function isSupportedAudioFile(filePath: string): boolean {
@@ -199,7 +235,11 @@ export function isSupportedAudioFile(filePath: string): boolean {
 export async function readLocalTrackArtwork(
     pathOrId: string,
 ): Promise<null | { buffer: Buffer; mimeType: string }> {
-    const resolved = resolveLocalFilePath(pathOrId);
+    let resolved = resolveLocalFilePath(pathOrId);
+    if (!resolved && pathOrId.startsWith('local_')) {
+        await ensureTrackPathIndex();
+        resolved = resolveLocalFilePath(pathOrId);
+    }
     if (!resolved) return null;
 
     if (artworkCache.has(resolved)) {
@@ -247,7 +287,11 @@ export async function removeLocalRoot(targetPath: string): Promise<string[]> {
 }
 
 export async function removeLocalTrack(pathOrId: string): Promise<{ removed: boolean }> {
-    const resolved = resolveLocalFilePath(pathOrId);
+    let resolved = resolveLocalFilePath(pathOrId);
+    if (!resolved && pathOrId.startsWith('local_')) {
+        await ensureTrackPathIndex();
+        resolved = resolveLocalFilePath(pathOrId);
+    }
     if (!resolved) {
         return { removed: false };
     }
@@ -259,8 +303,9 @@ export async function removeLocalTrack(pathOrId: string): Promise<{ removed: boo
     }
 
     for (const [id, filePath] of trackPathById.entries()) {
-        if (normalizeResolvedPath(filePath) === resolved) {
+        if (isSameOrInsideDir(filePath, resolved)) {
             trackPathById.delete(id);
+            artworkCache.delete(filePath);
         }
     }
     artworkCache.delete(resolved);
@@ -271,12 +316,18 @@ export async function removeLocalTrack(pathOrId: string): Promise<{ removed: boo
 export function resolveLocalFilePath(pathOrId: string): null | string {
     if (!pathOrId) return null;
     const roots = Array.from(allowedRoots);
+    let resolved: null | string;
     if (pathOrId.startsWith('local_')) {
         const mapped = trackPathById.get(pathOrId);
-        return mapped ? isAllowedLocalPathSync(mapped, roots) : null;
+        resolved = mapped ? isAllowedLocalPathSync(mapped, roots) : null;
+    } else {
+        resolved = isAllowedLocalPathSync(pathOrId, roots);
     }
 
-    return isAllowedLocalPathSync(pathOrId, roots);
+    if (!resolved || isExcludedLocalPath(resolved)) {
+        return null;
+    }
+    return resolved;
 }
 
 export function resolveLocalStreamInfo(
@@ -296,6 +347,17 @@ export function resolveLocalStreamInfo(
     } catch {
         return null;
     }
+}
+
+export async function resolveLocalStreamInfoAsync(
+    pathOrId: string,
+): Promise<null | { filePath: string; mimeType: string; size: number }> {
+    const direct = resolveLocalStreamInfo(pathOrId);
+    if (direct || !pathOrId.startsWith('local_')) {
+        return direct;
+    }
+    await ensureTrackPathIndex();
+    return resolveLocalStreamInfo(pathOrId);
 }
 
 export async function scanLocalSources(rootsOverride?: string[]): Promise<LocalScanResult> {
@@ -318,11 +380,7 @@ export async function scanLocalSources(rootsOverride?: string[]): Promise<LocalS
             dirArtworkMap,
             folderTreeMap,
         );
-        allFiles.push(
-            ...collected.filter(
-                (entry) => !excludedFiles.has(normalizeResolvedPath(entry.filePath)),
-            ),
-        );
+        allFiles.push(...collected.filter((entry) => !isExcludedLocalPath(entry.filePath)));
         const node = folderTreeMap.get(rootPath);
         if (node) {
             rootNodes.push(node);
@@ -484,6 +542,8 @@ export async function scanLocalSources(rootsOverride?: string[]): Promise<LocalS
         }
     }
 
+    await persistRoots();
+
     songs.sort((a, b) => {
         const albumCmp = a.album.localeCompare(b.album);
         if (albumCmp !== 0) return albumCmp;
@@ -608,6 +668,60 @@ async function collectAudioFiles(
     return results;
 }
 
+async function ensureTrackPathIndex(): Promise<void> {
+    if (pendingTrackIndexBuild) {
+        await pendingTrackIndexBuild;
+        return;
+    }
+    const buildPromise = (async () => {
+        const roots = getSavedLocalRoots();
+        if (roots.length === 0) return;
+
+        const seenFiles = new Set<string>();
+        const dirArtworkMap = new Map<string, boolean>();
+        const folderTreeMap = new Map<string, LocalFolderNode>();
+        let changed = false;
+
+        for (const rootPath of roots) {
+            const collected = await collectAudioFiles(
+                rootPath,
+                rootPath,
+                0,
+                seenFiles,
+                dirArtworkMap,
+                folderTreeMap,
+            );
+            for (const { filePath } of collected) {
+                const resolved = isAllowedLocalPathSync(filePath, roots);
+                if (!resolved || isExcludedLocalPath(resolved)) continue;
+                const id = hashId('local', filePath);
+                if (trackPathById.get(id) !== resolved) {
+                    trackPathById.set(id, resolved);
+                    changed = true;
+                }
+                const resolvedId = hashId('local', resolved);
+                if (resolvedId !== id && trackPathById.get(resolvedId) !== resolved) {
+                    trackPathById.set(resolvedId, resolved);
+                    changed = true;
+                }
+            }
+        }
+
+        if (changed) {
+            await persistRoots();
+        }
+    })();
+
+    pendingTrackIndexBuild = buildPromise;
+    try {
+        await buildPromise;
+    } finally {
+        if (pendingTrackIndexBuild === buildPromise) {
+            pendingTrackIndexBuild = null;
+        }
+    }
+}
+
 async function findSidecarArtwork(
     dirPath: string,
 ): Promise<null | { buffer: Buffer; mimeType: string }> {
@@ -644,6 +758,40 @@ function hashId(prefix: string, filePath: string): string {
     return `${prefix}_${crypto.createHash('sha1').update(filePath).digest('hex').slice(0, 16)}`;
 }
 
+function isExcludedLocalPath(candidatePath: string): boolean {
+    if (excludedFiles.size === 0) {
+        return false;
+    }
+    const normalizedCandidate = normalizeResolvedPath(candidatePath);
+    let realCandidate: null | string = null;
+    try {
+        realCandidate = fsSync.realpathSync(normalizedCandidate);
+    } catch {
+        // File may not exist yet or be unreadable; fall back to normalized path comparison
+    }
+
+    for (const excluded of excludedFiles) {
+        if (isSameOrInsideDir(normalizedCandidate, excluded)) {
+            return true;
+        }
+        if (realCandidate && isSameOrInsideDir(realCandidate, excluded)) {
+            return true;
+        }
+        try {
+            const realExcluded = fsSync.realpathSync(excluded);
+            if (isSameOrInsideDir(normalizedCandidate, realExcluded)) {
+                return true;
+            }
+            if (realCandidate && isSameOrInsideDir(realCandidate, realExcluded)) {
+                return true;
+            }
+        } catch {
+            // Excluded target may no longer exist; normalized check above already ran
+        }
+    }
+    return false;
+}
+
 function isSameOrInsideDir(candidatePath: string, rootPath: string): boolean {
     const resolvedCandidate = normalizeResolvedPath(candidatePath);
     const resolvedRoot = normalizeResolvedPath(rootPath);
@@ -667,6 +815,7 @@ async function persistRoots(): Promise<void> {
                 {
                     excludedFiles: Array.from(excludedFiles),
                     roots: Array.from(allowedRoots),
+                    tracks: Object.fromEntries(trackPathById),
                 },
                 null,
                 2,

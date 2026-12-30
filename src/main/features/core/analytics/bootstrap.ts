@@ -150,6 +150,6 @@ export function notifyAnalyticsPlayback(isPlaying: boolean): void {
     analyticsClient.setPlaying(isPlaying);
 }
 
-export function stopAnalytics(): void {
-    analyticsClient.stop();
+export function stopAnalytics(): Promise<void> {
+    return analyticsClient.stop();
 }

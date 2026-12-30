@@ -114,13 +114,54 @@ export function getProfileAvatarImageUrl(
     return null;
 }
 
-export function getProfileInitials(displayName: string): string {
+export function getProfileInitials(displayName: unknown): string {
+    if (typeof displayName !== 'string') {
+        return 'M';
+    }
     const trimmed = displayName.trim();
     if (!trimmed) {
         return 'M';
     }
     const firstChar = Array.from(trimmed)[0];
     return firstChar ? firstChar.toUpperCase() : 'M';
+}
+
+export function mergeProfileState(
+    persistedState: unknown,
+    currentState: ProfileState,
+): ProfileState {
+    const persisted =
+        typeof persistedState === 'object' &&
+        persistedState !== null &&
+        !Array.isArray(persistedState)
+            ? (persistedState as Partial<ProfileState>)
+            : {};
+    const isValidPreset = PROFILE_AVATAR_PRESETS.some(
+        (preset) => preset.id === persisted.avatarPreset,
+    );
+    const isValidPackId = PROFILE_AVATAR_PACK.some((item) => item.id === persisted.avatarPackId);
+    const isValidSource =
+        persisted.avatarSource === 'custom' ||
+        persisted.avatarSource === 'initials' ||
+        persisted.avatarSource === 'pack';
+    const rawName = typeof persisted.displayName === 'string' ? persisted.displayName.trim() : '';
+    const customAvatarDataUrl =
+        typeof persisted.customAvatarDataUrl === 'string' ? persisted.customAvatarDataUrl : null;
+
+    return {
+        ...currentState,
+        avatarPackId:
+            isValidPackId && persisted.avatarPackId
+                ? persisted.avatarPackId
+                : DEFAULT_AVATAR_PACK_ID,
+        avatarPreset:
+            isValidPreset && persisted.avatarPreset
+                ? persisted.avatarPreset
+                : DEFAULT_AVATAR_PRESET,
+        avatarSource: isValidSource ? persisted.avatarSource! : DEFAULT_AVATAR_SOURCE,
+        customAvatarDataUrl,
+        displayName: rawName ? rawName.slice(0, 40) : DEFAULT_DISPLAY_NAME,
+    };
 }
 
 export const DEFAULT_DISPLAY_NAME = 'Music Listener';
@@ -163,20 +204,7 @@ export const useProfileStore = createWithEqualityFn<ProfileState>()(
             displayName: DEFAULT_DISPLAY_NAME,
         }),
         {
-            merge: (persistedState, currentState) => {
-                const persisted = persistedState as Partial<ProfileState> | undefined;
-                const isValidPreset = PROFILE_AVATAR_PRESETS.some(
-                    (preset) => preset.id === persisted?.avatarPreset,
-                );
-                return {
-                    ...currentState,
-                    ...persisted,
-                    avatarPreset:
-                        isValidPreset && persisted?.avatarPreset
-                            ? persisted.avatarPreset
-                            : DEFAULT_AVATAR_PRESET,
-                };
-            },
+            merge: mergeProfileState,
             name: OX_STORAGE_KEYS.userProfile,
             partialize: (state) => ({
                 avatarPackId: state.avatarPackId,
