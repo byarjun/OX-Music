@@ -28,6 +28,7 @@ import {
     buildSongExcludeSet,
     buildUserTasteProfile,
     countQualifyingPlays,
+    countTotalSkips,
     createDefaultHomeShelfMeta,
     extractArtistsFromSongs,
     FREQUENT_REFRESH_PLAY_DELTA,
@@ -52,6 +53,7 @@ import {
     selectKeepListening,
     selectPersonalizedAlbums,
     selectTasteSeeds,
+    shouldForceTasteRefresh,
     shouldRefreshHomeShelf,
     stabilizeShelfWithHysteresis,
     writeHomeSnapshot,
@@ -1437,5 +1439,157 @@ describe('OX Home Recommendation Engine', () => {
             { languageId: 'tamil', query: 'top Tamil hit songs' },
             { languageId: 'malayalam', query: 'top Malayalam hit songs' },
         ]);
+    });
+
+    it('forces taste refresh on stage transition, qualifying play, skip, or taste dirty event', () => {
+        const baseNow = new Date(2026, 11, 31, 14, 0, 0).getTime();
+        const baseMeta = {
+            ...createDefaultHomeShelfMeta(baseNow, 'afternoon'),
+            albumsForYouDay: getLocalDayKey(baseNow),
+            lastTastePlayAt: baseNow,
+            skipCountTotal: 2,
+        };
+
+        // Idle revisit with no new signals stays fresh (no unnecessary network calls)
+        expect(
+            shouldForceTasteRefresh({
+                latestQualifyingPlayAt: baseNow,
+                latestTasteDirtyAt: 0,
+                prevMeta: baseMeta,
+                prevStage: 'warming',
+                skipCountTotal: 2,
+                visitStage: 'warming',
+            }),
+        ).toBe(false);
+
+        // Moving from warming -> established forces a taste refresh
+        expect(
+            shouldForceTasteRefresh({
+                latestQualifyingPlayAt: baseNow,
+                prevMeta: baseMeta,
+                prevStage: 'warming',
+                skipCountTotal: 2,
+                visitStage: 'established',
+            }),
+        ).toBe(true);
+
+        // A new qualifying play forces a refresh even across restarts
+        expect(
+            shouldForceTasteRefresh({
+                latestQualifyingPlayAt: baseNow + 10_000,
+                prevMeta: baseMeta,
+                prevStage: 'established',
+                skipCountTotal: 2,
+                visitStage: 'established',
+            }),
+        ).toBe(true);
+
+        // Skipping a song forces a refresh even without any new qualifying play
+        expect(
+            shouldForceTasteRefresh({
+                latestQualifyingPlayAt: baseNow,
+                prevMeta: baseMeta,
+                prevStage: 'established',
+                skipCountTotal: 3,
+                visitStage: 'established',
+            }),
+        ).toBe(true);
+
+        // In-session favorite/playlist/skip event invalidates stale shelves
+        expect(
+            shouldForceTasteRefresh({
+                latestQualifyingPlayAt: baseNow,
+                latestTasteDirtyAt: baseNow + 5_000,
+                prevMeta: baseMeta,
+                prevStage: 'established',
+                skipCountTotal: 2,
+                visitStage: 'established',
+            }),
+        ).toBe(true);
+
+        // countTotalSkips sums skip counts accurately
+        expect(
+            countTotalSkips({
+                recentPlayedIds: [],
+                recentPlayedKeys: [],
+                recentRecommendedIds: [],
+                recentRecommendedKeys: [],
+                statsById: {
+                    a: {
+                        artist: 'A',
+                        id: 'a',
+                        lastPlayedAt: baseNow,
+                        playCount: 1,
+                        playedMs: 40_000,
+                        skipCount: 2,
+                        title: 'Song A',
+                        trackKey: 'song a|a',
+                        videoId: null,
+                    },
+                    b: {
+                        artist: 'B',
+                        id: 'b',
+                        lastPlayedAt: baseNow,
+                        playCount: 0,
+                        playedMs: 2_000,
+                        skipCount: 1,
+                        title: 'Song B',
+                        trackKey: 'song b|b',
+                        videoId: null,
+                    },
+                },
+                statsByKey: {},
+            }),
+        ).toBe(3);
+
+        // Snapshot persists optional lastTastePlayAt and skipCountTotal fields
+        const store = new Map<string, string>();
+        vi.stubGlobal('localStorage', {
+            getItem: (k: string) => store.get(k) ?? null,
+            removeItem: (k: string) => store.delete(k),
+            setItem: (k: string, v: string) => {
+                store.set(k, v);
+            },
+        });
+        writeHomeSnapshot(
+            'tamil',
+            {
+                albumsForYou: [],
+                artists: [],
+                forgottenFavorites: [],
+                frequentSongs: [],
+                jumpBackIn: [],
+                madeForYou: [],
+                quickPicks: [],
+                stage: 'warming',
+            },
+            baseNow,
+            baseMeta,
+        );
+        expect(readHomeSnapshot('tamil')?.meta).toEqual(baseMeta);
+    });
+
+    it('keeps real user signals in language mode and dispatches ox:taste-updated on skip', async () => {
+        const homeViewSource = readFileSync(
+            join(process.cwd(), 'src/renderer/features/home/components/ox-home-view.tsx'),
+            'utf8',
+        );
+        expect(homeViewSource).not.toContain('matchesExpandedLang');
+        expect(homeViewSource).not.toContain('matchesLangPool');
+        expect(homeViewSource).toContain(
+            "window.addEventListener('ox:taste-updated', markTasteDirty)",
+        );
+
+        const dispatched: string[] = [];
+        vi.stubGlobal('window', {
+            dispatchEvent: (event: Event) => {
+                dispatched.push(event.type);
+                return true;
+            },
+        });
+        const { recordTrackSkip } =
+            await import('../src/renderer/features/player/engine/playback-history');
+        recordTrackSkip(makeSong('skip_test_1', 'Skipped Track'));
+        expect(dispatched).toContain('ox:taste-updated');
     });
 });

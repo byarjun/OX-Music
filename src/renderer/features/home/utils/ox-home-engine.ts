@@ -238,8 +238,10 @@ export interface HomeShelfMeta {
     frequentSongsAt: number;
     frequentSongsPlays: number;
     jumpBackInAt: number;
+    lastTastePlayAt?: number;
     quickPicksAt: number;
     quickPicksDayPart: TimeOfDay;
+    skipCountTotal?: number;
 }
 
 export type ManagedHomeShelf = 'albumsForYou' | 'frequentSongs' | 'jumpBackIn' | 'quickPicks';
@@ -674,6 +676,20 @@ export function countQualifyingPlays(history: OxPlayHistoryEntry[]): number {
         if (!entry?.song) continue;
         if (entry.totalPlayMs >= MIN_REWARD_PLAY_MS || entry.playCount >= 2) {
             total += Math.max(1, entry.playCount || 0);
+        }
+    }
+    return total;
+}
+
+export function countTotalSkips(playbackSnapshot?: PlaybackHistorySnapshot): number {
+    if (!playbackSnapshot) return 0;
+    let total = 0;
+    const seen = new Set<PlaybackHistoryEntry>();
+    for (const stats of Object.values(playbackSnapshot.statsById)) {
+        if (!stats || seen.has(stats)) continue;
+        seen.add(stats);
+        if (Number.isFinite(stats.skipCount) && stats.skipCount > 0) {
+            total += stats.skipCount;
         }
     }
     return total;
@@ -1233,11 +1249,17 @@ export function readHomeSnapshot(cacheKey: string): null | {
                               : 0,
                       jumpBackInAt:
                           typeof rawMeta.jumpBackInAt === 'number' ? rawMeta.jumpBackInAt : 0,
+                      ...(typeof rawMeta.lastTastePlayAt === 'number'
+                          ? { lastTastePlayAt: rawMeta.lastTastePlayAt }
+                          : {}),
                       quickPicksAt:
                           typeof rawMeta.quickPicksAt === 'number' ? rawMeta.quickPicksAt : 0,
                       quickPicksDayPart: validDayPart(rawMeta.quickPicksDayPart)
                           ? rawMeta.quickPicksDayPart
                           : 'evening',
+                      ...(typeof rawMeta.skipCountTotal === 'number'
+                          ? { skipCountTotal: rawMeta.skipCountTotal }
+                          : {}),
                   }
                 : undefined;
 
@@ -2106,6 +2128,41 @@ export function selectTasteSeeds(args: {
         .sort((a, b) => b.score - a.score)
         .slice(0, limit)
         .map((item) => item.song);
+}
+
+export function shouldForceTasteRefresh(args: {
+    latestQualifyingPlayAt?: number;
+    latestTasteDirtyAt?: number;
+    prevMeta?: HomeShelfMeta;
+    prevStage?: ListenerStage;
+    skipCountTotal?: number;
+    visitStage: ListenerStage;
+}): boolean {
+    const {
+        latestQualifyingPlayAt = 0,
+        latestTasteDirtyAt = 0,
+        prevMeta,
+        prevStage,
+        skipCountTotal = 0,
+        visitStage,
+    } = args;
+
+    if (!prevMeta) {
+        return true;
+    }
+    if (prevStage !== undefined && prevStage !== visitStage) {
+        return true;
+    }
+    const oldestTasteAt = Math.min(prevMeta.quickPicksAt || 0, prevMeta.albumsForYouAt || 0);
+    if (latestTasteDirtyAt > oldestTasteAt) {
+        return true;
+    }
+    const prevTastePlayAt = prevMeta.lastTastePlayAt ?? prevMeta.quickPicksAt ?? 0;
+    if (latestQualifyingPlayAt > prevTastePlayAt) {
+        return true;
+    }
+    const prevSkips = prevMeta.skipCountTotal ?? 0;
+    return skipCountTotal > prevSkips;
 }
 
 export function shouldRefreshHomeShelf(args: {

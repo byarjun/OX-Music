@@ -170,6 +170,9 @@ export const recordPlayedTrack = (
 
 export const recordTrackSkip = (song?: null | Partial<Song>, now = Date.now()): void => {
     recordPlayedTrack(song, { now, playedMs: 0, skipped: true });
+    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+        window.dispatchEvent(new CustomEvent('ox:taste-updated'));
+    }
 };
 
 export const recordRecommendedTracks = (songs: Song[], now = Date.now()): void => {

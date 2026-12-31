@@ -67,6 +67,7 @@ import {
     buildSongExcludeSet,
     buildUserTasteProfile,
     countQualifyingPlays,
+    countTotalSkips,
     createDefaultHomeShelfMeta,
     extractArtistsFromSongs,
     getLocalDayKey,
@@ -91,6 +92,7 @@ import {
     selectFrequentListeningSongs,
     selectJumpBackInAlbums,
     selectPersonalizedAlbums,
+    shouldForceTasteRefresh,
     shouldRefreshHomeShelf,
     stabilizeShelfWithHysteresis,
     TimeOfDay,
@@ -715,50 +717,7 @@ function resolveJumpBackInAlbumsForContext(ctx: JumpBackInFilterContext): JumpBa
     const albumHistory = getOxAlbumHistory();
     const history = getOxPlayHistory().filter((entry) => !isExcludedHomeSong(entry.song));
 
-    if (ctx.allMode) {
-        return selectJumpBackInAlbums({
-            albumHistory,
-            favoriteSongs: ctx.favorites,
-            history,
-            limit: 8,
-            playlistSongs: ctx.playlistSongs,
-        });
-    }
-
-    const matchesArtist = (artistName?: null | string) => {
-        if (!artistName) return false;
-        const lower = artistName.toLowerCase();
-        for (const token of ctx.languageArtistNames) {
-            if (lower.includes(token)) return true;
-        }
-        return false;
-    };
-
-    const filteredAlbumHistory = albumHistory.filter((entry) => {
-        if (ctx.languageAlbumIds.has(entry.albumId)) return true;
-        if (entry.lastTrackId && ctx.languageSongIds.has(entry.lastTrackId)) return true;
-        return matchesArtist(entry.albumArtistName);
-    });
-
-    const filteredHistory = history.filter((entry) => {
-        const key = resolveSongVideoId(entry.song) || entry.song.id;
-        if (key && ctx.languageSongIds.has(key)) return true;
-        if (entry.song.albumId && ctx.languageAlbumIds.has(entry.song.albumId)) return true;
-        return entry.song.artists.some((artist) =>
-            ctx.languageArtistNames.has(artist.name.trim().toLowerCase()),
-        );
-    });
-
-    const filteredJumpBackIn = selectJumpBackInAlbums({
-        albumHistory: filteredAlbumHistory,
-        history: filteredHistory,
-        limit: 8,
-    });
-    if (filteredJumpBackIn.length > 0) {
-        return filteredJumpBackIn;
-    }
-
-    // Keep Jump back in strictly tied to real history/likes/playlists (never editorial discovery).
+    // Keep Jump back in tied strictly to real listening history/likes/playlists across all languages.
     return selectJumpBackInAlbums({
         albumHistory,
         favoriteSongs: ctx.favorites,
@@ -801,20 +760,24 @@ function applyShelfStabilityPolicy(args: {
     candidateState: OxHomeState;
     forceTasteRefresh?: boolean;
     latestContainerPlayAt: number;
+    latestQualifyingPlayAt?: number;
     now: number;
     prevData: null | OxHomeState;
     prevMeta: HomeShelfMeta | undefined;
     qualifyingPlays: number;
+    skipCountTotal?: number;
     timeOfDay: TimeOfDay;
 }): { meta: HomeShelfMeta; state: OxHomeState } {
     const {
         candidateState,
         forceTasteRefresh = false,
         latestContainerPlayAt,
+        latestQualifyingPlayAt = 0,
         now,
         prevData,
         prevMeta,
         qualifyingPlays,
+        skipCountTotal = 0,
         timeOfDay,
     } = args;
 
@@ -930,12 +893,20 @@ function applyShelfStabilityPolicy(args: {
             refreshJumpBackIn || !prevData?.jumpBackIn.length
                 ? Math.max(now, latestContainerPlayAt)
                 : baseMeta.jumpBackInAt,
+        lastTastePlayAt:
+            refreshQuickPicks || !prevData?.quickPicks.length
+                ? latestQualifyingPlayAt
+                : (baseMeta.lastTastePlayAt ?? latestQualifyingPlayAt),
         quickPicksAt:
             refreshQuickPicks || !prevData?.quickPicks.length ? now : baseMeta.quickPicksAt,
         quickPicksDayPart:
             refreshQuickPicks || !prevData?.quickPicks.length
                 ? timeOfDay
                 : baseMeta.quickPicksDayPart,
+        skipCountTotal:
+            refreshQuickPicks || !prevData?.quickPicks.length
+                ? skipCountTotal
+                : (baseMeta.skipCountTotal ?? skipCountTotal),
     };
 
     return {
@@ -1043,11 +1014,11 @@ function resolveArtistFetchTargets(tasteProfile: UserTasteProfile, limit = 3): s
     return targets;
 }
 
-function resolveLatestIntentPlayAt(
+function resolveLatestQualifyingPlayAt(
     albumHistory: ReturnType<typeof getOxAlbumHistory>,
     history: ReturnType<typeof getOxPlayHistory>,
 ): number {
-    let latest = latestHistoryDirtyAt;
+    let latest = 0;
     for (const entry of albumHistory) {
         if (entry.lastPlayedAt > latest) latest = entry.lastPlayedAt;
     }
@@ -2449,10 +2420,15 @@ export const OxHomeView = memo(() => {
             const visitNow = Date.now();
             const visitSignals = readHomeTasteSignals();
             const visitQualifyingPlays = countQualifyingPlays(visitSignals.history);
-            const visitLatestPlayAt = resolveLatestIntentPlayAt(
+            const visitLatestQualifyingPlayAt = resolveLatestQualifyingPlayAt(
                 visitSignals.albumHistory,
                 visitSignals.history,
             );
+            const visitLatestPlayAt = Math.max(latestHistoryDirtyAt, visitLatestQualifyingPlayAt);
+            const visitPlaybackSnapshot = getPlaybackHistorySnapshot({
+                externalHistory: visitSignals.history,
+            });
+            const visitSkipCountTotal = countTotalSkips(visitPlaybackSnapshot);
             const visitTotalSignals =
                 visitSignals.history.length +
                 visitSignals.favorites.length +
@@ -2464,11 +2440,14 @@ export const OxHomeView = memo(() => {
                     : visitTotalSignals > 0
                       ? 'warming'
                       : 'new';
-            const needsTasteRefresh =
-                !prevMeta ||
-                (prevData?.stage === 'new' && visitStage !== 'new') ||
-                latestTasteDirtyAt >
-                    Math.min(prevMeta.quickPicksAt || 0, prevMeta.albumsForYouAt || 0);
+            const needsTasteRefresh = shouldForceTasteRefresh({
+                latestQualifyingPlayAt: visitLatestQualifyingPlayAt,
+                latestTasteDirtyAt,
+                prevMeta,
+                prevStage: prevData?.stage,
+                skipCountTotal: visitSkipCountTotal,
+                visitStage,
+            });
 
             const hasCompleteFreshSnapshot =
                 Boolean(prevData && prevMeta) &&
@@ -2967,10 +2946,12 @@ export const OxHomeView = memo(() => {
                         candidateState: rawHomeState,
                         forceTasteRefresh: needsTasteRefresh,
                         latestContainerPlayAt: visitLatestPlayAt,
+                        latestQualifyingPlayAt: visitLatestQualifyingPlayAt,
                         now: Date.now(),
                         prevData,
                         prevMeta,
                         qualifyingPlays: visitQualifyingPlays,
+                        skipCountTotal: visitSkipCountTotal,
                         timeOfDay: timeContext.timeOfDay,
                     });
 
@@ -3046,8 +3027,16 @@ export const OxHomeView = memo(() => {
                     );
                     const popularSongs = interleaveLists(popularLists);
                     const browseSongs = interleaveLists(perLanguageSongs);
+                    const hasCompletePopular =
+                        popularLists.length >= popularQueries.length && popularSongs.length >= 12;
+                    const preferPopularOnly =
+                        hasCompletePopular && languagesToLoad.includes('english');
                     const strictLanguageSongs = dedupeSongs(
-                        popularSongs.length > 0 ? [...popularSongs, ...browseSongs] : browseSongs,
+                        popularSongs.length > 0
+                            ? preferPopularOnly
+                                ? popularSongs
+                                : [...popularSongs, ...browseSongs]
+                            : browseSongs,
                         hiddenIds,
                     );
                     const starterAlbums = selectPersonalizedAlbums({
@@ -3068,8 +3057,12 @@ export const OxHomeView = memo(() => {
                         limit: 12,
                         tasteProfile,
                     });
+                    const starterArtistSource =
+                        hasCompletePopular || popularSongs.length >= 6
+                            ? dedupeSongs(popularSongs, hiddenIds)
+                            : strictLanguageSongs;
                     const starterArtists = dedupeArtists(
-                        extractArtistsFromSongs(strictLanguageSongs, 12),
+                        extractArtistsFromSongs(starterArtistSource, 12),
                         12,
                     );
                     const starterQuickPicks = strictLanguageSongs.slice(0, 12);
@@ -3083,10 +3076,11 @@ export const OxHomeView = memo(() => {
                         quickPicks: starterQuickPicks,
                         stage: 'new',
                     };
-                    const starterMeta = createDefaultHomeShelfMeta(
-                        Date.now(),
-                        timeContext.timeOfDay,
-                    );
+                    const starterMeta: HomeShelfMeta = {
+                        ...createDefaultHomeShelfMeta(Date.now(), timeContext.timeOfDay),
+                        lastTastePlayAt: 0,
+                        skipCountTotal: visitSkipCountTotal,
+                    };
                     jumpBackInContextRef.current = {
                         allMode: false,
                         fallbackAlbums: [],
@@ -3138,58 +3132,31 @@ export const OxHomeView = memo(() => {
                 }
 
                 const languageSongs = dedupeSongs(interleaveLists(perLanguageSongs), hiddenIds);
-                const seedLanguageSongIds = new Set(
-                    languageSongs
-                        .map((song) => resolveSongVideoId(song) || song.id)
-                        .filter(Boolean),
-                );
-                const seedLanguageArtistIds = new Set(
-                    languageSongs
-                        .flatMap((song) => song.artists.map((artist) => artist.id))
-                        .filter((id): id is string => Boolean(id)),
-                );
-                const seedLanguageArtistNames = new Set(
-                    languageSongs
-                        .flatMap((song) =>
-                            song.artists.map((artist) => artist.name.trim().toLowerCase()),
-                        )
-                        .filter(Boolean),
-                );
-                const matchesLangPool = (song: Song) => {
-                    const key = resolveSongVideoId(song) || song.id;
-                    if (key && seedLanguageSongIds.has(key)) return true;
-                    return song.artists.some(
-                        (artist) =>
-                            (artist.id && seedLanguageArtistIds.has(artist.id)) ||
-                            seedLanguageArtistNames.has(artist.name.trim().toLowerCase()),
-                    );
-                };
-
-                const personalLangSeedIds = [
-                    ...tasteProfile.diverseSeeds.filter(matchesLangPool),
-                    ...favorites.filter(matchesLangPool),
-                    ...history.map((e) => e.song).filter(matchesLangPool),
+                // Once a listener has real history/likes, follow their actual taste first while
+                // keeping the chosen language's popular/browse catalog as discovery backfill.
+                const personalSeedIds = [
+                    ...tasteProfile.diverseSeeds,
+                    ...favorites,
+                    ...history.map((e) => e.song),
                 ]
                     .map((s) => resolveSongVideoId(s) || s.id)
                     .filter((id, idx, arr) => Boolean(id) && arr.indexOf(id) === idx)
                     .slice(0, 3);
                 const topLangSeeds =
-                    personalLangSeedIds.length > 0
-                        ? personalLangSeedIds
+                    personalSeedIds.length > 0
+                        ? personalSeedIds
                         : languageSongs
                               .slice(0, 2)
                               .map((s) => resolveSongVideoId(s) || s.id)
                               .filter(Boolean);
-                const langArtistTargets = tasteProfile.topArtists
-                    .filter(
-                        (artist) =>
-                            !isExcludedHomeArtist(artist) &&
-                            (seedLanguageArtistIds.has(artist.id) ||
-                                seedLanguageArtistNames.has(artist.title.trim().toLowerCase())),
-                    )
+                const personalArtistTargets = resolveArtistFetchTargets(tasteProfile, 3);
+                const fallbackLangArtistTargets = extractArtistsFromSongs(languageSongs, 2)
                     .map((artist) => artist.id?.trim() || artist.title?.trim())
-                    .filter((id): id is string => Boolean(id))
-                    .slice(0, 2);
+                    .filter((id): id is string => Boolean(id));
+                const langArtistTargets =
+                    personalArtistTargets.length > 0
+                        ? personalArtistTargets
+                        : fallbackLangArtistTargets;
 
                 const [nextLangSettled, relatedResults, langArtistSettled] = await Promise.all([
                     Promise.allSettled(
@@ -3244,11 +3211,6 @@ export const OxHomeView = memo(() => {
                 const languageSongIds = new Set(
                     languagePool.map((song) => resolveSongVideoId(song) || song.id).filter(Boolean),
                 );
-                const languageArtistIds = new Set(
-                    languagePool
-                        .flatMap((song) => song.artists.map((artist) => artist.id))
-                        .filter((id): id is string => Boolean(id)),
-                );
                 const languageArtistNames = new Set(
                     languagePool
                         .flatMap((song) =>
@@ -3261,56 +3223,33 @@ export const OxHomeView = memo(() => {
                         .map((alb) => alb.browseId || alb.id)
                         .filter(Boolean),
                 );
-                const matchesExpandedLang = (song: Song) => {
-                    const key = resolveSongVideoId(song) || song.id;
-                    if (key && languageSongIds.has(key)) return true;
-                    if (song.albumId && languageAlbumIds.has(song.albumId)) return true;
-                    return song.artists.some(
-                        (artist) =>
-                            (artist.id && languageArtistIds.has(artist.id)) ||
-                            languageArtistNames.has(artist.name.trim().toLowerCase()),
-                    );
-                };
-                const matchingHistoryEntries = history.filter((entry) =>
-                    matchesExpandedLang(entry.song),
-                );
-                const matchingFavorites = favorites.filter(matchesExpandedLang);
-                const matchingPlaylistSongs = playlistSongs.filter(matchesExpandedLang);
 
                 jumpBackInContextRef.current = {
                     allMode: false,
                     fallbackAlbums: [],
-                    favorites: matchingFavorites,
+                    favorites,
                     languageAlbumIds,
                     languageArtistNames,
                     languageSongIds,
-                    playlistSongs: matchingPlaylistSongs,
+                    playlistSongs,
                 };
 
                 const jumpBackIn = resolveJumpBackInAlbumsForContext(jumpBackInContextRef.current);
 
                 const frequentSongs = selectFrequentListeningSongs({
                     excludedIds: hiddenIds,
-                    favorites: matchingFavorites,
-                    history: matchingHistoryEntries,
+                    favorites,
+                    history,
                     limit: 6,
                     playbackSnapshot,
                     skippedIds: tasteProfile.skippedIds,
                 });
 
-                const matchingFavoriteAlbums = favoriteAlbums.filter(
-                    (alb) =>
-                        languageAlbumIds.has(alb.id) ||
-                        alb.albumArtists?.some((artist) =>
-                            languageArtistNames.has(artist.name.trim().toLowerCase()),
-                        ),
-                );
-
                 const albumsForYou = selectPersonalizedAlbums({
                     artistDiscographyAlbums: langArtistAlbums,
                     excludeAlbumIds: buildExcludedAlbumSet(jumpBackIn),
-                    favoriteAlbums: matchingFavoriteAlbums,
-                    favorites: matchingFavorites,
+                    favoriteAlbums,
+                    favorites,
                     homeAlbums: perLanguageAlbums,
                     limit: 8,
                     relatedSongs: [...nextLangSongs, ...relatedLangSongs],
@@ -3322,12 +3261,12 @@ export const OxHomeView = memo(() => {
                     avoidIds: buildSongExcludeSet(frequentSongs),
                     editorialSongs: languageSongs,
                     excludedIds: hiddenIds,
-                    favorites: matchingFavorites,
-                    history: matchingHistoryEntries,
+                    favorites,
+                    history,
                     limit: 12,
                     nextSongs: nextLangSongs,
                     playbackSnapshot,
-                    playlistSongs: matchingPlaylistSongs,
+                    playlistSongs,
                     relatedArtistNames: relatedLangArtistNames,
                     relatedSongs: relatedLangSongs,
                     tasteProfile,
@@ -3335,8 +3274,8 @@ export const OxHomeView = memo(() => {
 
                 const forgottenFavorites = selectForgottenFavorites({
                     excludeIds: buildSongExcludeSet([...frequentSongs, ...quickPicks]),
-                    favorites: matchingFavorites,
-                    history: matchingHistoryEntries,
+                    favorites,
+                    history,
                     limit: 6,
                 });
 
@@ -3349,22 +3288,20 @@ export const OxHomeView = memo(() => {
                     tasteProfile,
                 });
 
-                const matchingPersonalArtists = tasteProfile.topArtists.filter(
-                    (a) =>
-                        languageArtistIds.has(a.id) ||
-                        languageArtistNames.has(a.title.trim().toLowerCase()),
-                );
-                const artists = dedupeArtists(
-                    [
-                        ...matchingPersonalArtists,
-                        ...langSimilarArtists,
-                        ...extractArtistsFromSongs(
-                            [...languageSongs, ...quickPicks, ...relatedLangSongs],
-                            12,
-                        ),
-                    ],
-                    12,
-                );
+                const artists =
+                    tasteProfile.stage === 'established' && tasteProfile.topArtists.length >= 6
+                        ? dedupeArtists([...tasteProfile.topArtists, ...langSimilarArtists], 12)
+                        : dedupeArtists(
+                              [
+                                  ...tasteProfile.topArtists,
+                                  ...langSimilarArtists,
+                                  ...extractArtistsFromSongs(
+                                      [...quickPicks, ...relatedLangSongs, ...languageSongs],
+                                      12,
+                                  ),
+                              ],
+                              12,
+                          );
 
                 const rawHomeState: OxHomeState = {
                     albumsForYou,
@@ -3436,6 +3373,7 @@ export const OxHomeView = memo(() => {
         };
         window.addEventListener('ox:favorites-updated', markTasteDirty);
         window.addEventListener('ox:playlists-updated', markTasteDirty);
+        window.addEventListener('ox:taste-updated', markTasteDirty);
     }, []);
 
     // Keep multi-column song rows balanced & track active vertical scroll with rAF throttling
