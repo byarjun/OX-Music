@@ -97,6 +97,7 @@ import {
     selectPersonalizedAlbums,
     shouldForceTasteRefresh,
     shouldRefreshHomeShelf,
+    stabilizeJumpBackInOrder,
     stabilizeShelfWithHysteresis,
     TimeOfDay,
     UserTasteProfile,
@@ -1650,29 +1651,62 @@ TilePlayCutoutIcon.displayName = 'TilePlayCutoutIcon';
 
 const HEADER_SONG_COVER_PROPERTIES: (keyof QueueSong)[] = ['_serverId', 'imageId', 'imageUrl'];
 
+function getPrimaryArtistTokenForMatch(raw?: null | string): string {
+    return (
+        (raw || '')
+            .split(/,|&|\bfeat\.?\b|\bft\.?\b/i)[0]
+            ?.trim()
+            .toLowerCase() || ''
+    );
+}
+
 function resolveMatchingJumpBackInIndex(
     albums: JumpBackInAlbum[],
     currentSong: null | QueueSong | undefined,
+    playbackContext?: null | { contextId?: null | string; type?: null | string },
 ): number {
     if (!currentSong || albums.length === 0) return -1;
+    const contextAlbumId =
+        playbackContext?.type === 'album' && playbackContext.contextId
+            ? playbackContext.contextId
+            : null;
     const currentAlbumLower = currentSong.album?.trim().toLowerCase() || '';
     const currentArtistLower = (
         currentSong.albumArtistName ||
         currentSong.artistName ||
         ''
     ).toLowerCase();
+    const currentPrimaryArtist = getPrimaryArtistTokenForMatch(currentArtistLower);
 
     for (let i = 0; i < albums.length; i += 1) {
         const album = albums[i];
+        if (contextAlbumId && contextAlbumId === album.id) {
+            return i;
+        }
         if (currentSong.albumId && currentSong.albumId === album.id) {
             return i;
         }
+    }
+
+    for (let i = 0; i < albums.length; i += 1) {
+        const album = albums[i];
+        const albumArtistLower = album.albumArtistName?.trim().toLowerCase() || '';
+        const albumPrimaryArtist = getPrimaryArtistTokenForMatch(albumArtistLower);
+        const artistMatches =
+            !albumArtistLower ||
+            albumArtistLower === 'album' ||
+            albumArtistLower === 'various artists' ||
+            currentArtistLower.includes(albumArtistLower) ||
+            (currentArtistLower.length > 0 && albumArtistLower.includes(currentArtistLower)) ||
+            Boolean(
+                currentPrimaryArtist &&
+                albumPrimaryArtist &&
+                currentPrimaryArtist === albumPrimaryArtist,
+            );
         if (
             currentAlbumLower &&
             currentAlbumLower === album.name.trim().toLowerCase() &&
-            (!album.albumArtistName ||
-                album.albumArtistName === 'Album' ||
-                currentArtistLower.includes(album.albumArtistName.trim().toLowerCase()))
+            artistMatches
         ) {
             return i;
         }
@@ -1997,7 +2031,7 @@ const JumpBackInSection = memo(
         ) => void;
     }) => {
         const activeIndex = usePlayerStoreBase((state) =>
-            resolveMatchingJumpBackInIndex(albums, state.getCurrentSong()),
+            resolveMatchingJumpBackInIndex(albums, state.getCurrentSong(), state.playbackContext),
         );
         const isSectionPlaying = usePlayerStoreBase(
             (state) => activeIndex >= 0 && state.player.status === PlayerStatus.PLAYING,
@@ -2747,7 +2781,11 @@ export const OxHomeView = memo(() => {
             favorites: signals.favorites,
             playlistSongs: signals.playlistSongs,
         };
-        const refreshedJumpBackIn = resolveJumpBackInAlbumsForContext(context);
+        const refreshedJumpBackIn = stabilizeJumpBackInOrder({
+            candidates: resolveJumpBackInAlbumsForContext(context),
+            current: locked.data.jumpBackIn,
+            limit: 8,
+        });
         if (areJumpBackInListsEquivalent(locked.data.jumpBackIn, refreshedJumpBackIn)) {
             return;
         }
@@ -2796,7 +2834,11 @@ export const OxHomeView = memo(() => {
                     favorites: signals.favorites,
                     playlistSongs: signals.playlistSongs,
                 };
-                const refreshedJumpBackIn = resolveJumpBackInAlbumsForContext(hydratedContext);
+                const refreshedJumpBackIn = stabilizeJumpBackInOrder({
+                    candidates: resolveJumpBackInAlbumsForContext(hydratedContext),
+                    current: locked.data.jumpBackIn,
+                    limit: 8,
+                });
                 const jumpChanged = !areJumpBackInListsEquivalent(
                     locked.data.jumpBackIn,
                     refreshedJumpBackIn,

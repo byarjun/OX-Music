@@ -60,6 +60,7 @@ import {
     selectTasteSeeds,
     shouldForceTasteRefresh,
     shouldRefreshHomeShelf,
+    stabilizeJumpBackInOrder,
     stabilizeShelfWithHysteresis,
     writeHomeSnapshot,
     writePendingHomeSnapshot,
@@ -1700,5 +1701,53 @@ describe('OX Home Recommendation Engine', () => {
 
         clearPendingHomeSnapshot('tamil');
         expect(readPendingHomeSnapshot('tamil')).toBeNull();
+    });
+
+    it('keeps all 8 Jump back in boxes pinned in place when playing one box and fills empty slots only', () => {
+        const makeBox = (id: string, name: string, lastPlayedAt: number, playCount = 1) => ({
+            albumArtistName: `Artist ${id}`,
+            id,
+            imageUrl: `https://img.test/${id}.jpg`,
+            lastPlayedAt,
+            lastTrackId: `t_${id}`,
+            lastTrackName: `Track ${id}`,
+            name,
+            playCount,
+            releaseYear: 2025,
+            sourceContext: 'album' as const,
+        });
+
+        const current8 = Array.from({ length: 8 }, (_, idx) =>
+            makeBox(`alb_${idx}`, `Album ${idx}`, 1000 - idx, 1),
+        );
+        // Simulate clicking box #5 (moves to front in raw recency candidates) + a new 9th album
+        const recencySorted = [
+            makeBox('alb_5', 'Album 5', 9999, 2),
+            makeBox('alb_new', 'Brand New Album', 9500, 1),
+            ...current8.filter((b) => b.id !== 'alb_5'),
+        ];
+
+        const pinned = stabilizeJumpBackInOrder({
+            candidates: recencySorted,
+            current: current8,
+            limit: 8,
+        });
+        expect(pinned.map((b) => b.id)).toEqual(current8.map((b) => b.id));
+        expect(pinned[5].playCount).toBe(2);
+        expect(pinned[5].lastPlayedAt).toBe(9999);
+
+        // When fewer than 8 boxes exist, new albums append to open slots without shifting existing ones
+        const partial = [makeBox('alb_0', 'Album 0', 1000), makeBox('alb_1', 'Album 1', 900)];
+        const filled = stabilizeJumpBackInOrder({
+            candidates: [
+                makeBox('alb_2', 'Album 2', 5000),
+                makeBox('alb_1', 'Album 1', 4000, 3),
+                makeBox('alb_0', 'Album 0', 1000),
+            ],
+            current: partial,
+            limit: 8,
+        });
+        expect(filled.map((b) => b.id)).toEqual(['alb_0', 'alb_1', 'alb_2']);
+        expect(filled[1].playCount).toBe(3);
     });
 });

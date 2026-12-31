@@ -2193,6 +2193,70 @@ export function shouldRefreshHomeShelf(args: {
 }
 
 /**
+ * Keeps already-displayed Jump back in cards pinned at their exact slot indexes during
+ * an open session so clicking Play never teleports a box under the user's cursor.
+ * New albums fill any open slots (< limit) without shifting existing boxes.
+ */
+export function stabilizeJumpBackInOrder(args: {
+    candidates: JumpBackInAlbum[];
+    current: JumpBackInAlbum[];
+    limit?: number;
+}): JumpBackInAlbum[] {
+    const { candidates, current, limit = 8 } = args;
+    if (limit <= 0) return [];
+    if (current.length === 0) return candidates.slice(0, limit);
+
+    const candidateById = new Map<string, JumpBackInAlbum>();
+    const candidateBySig = new Map<string, JumpBackInAlbum>();
+    for (const candidate of candidates) {
+        if (candidate.id && !candidateById.has(candidate.id)) {
+            candidateById.set(candidate.id, candidate);
+        }
+        const sig = buildAlbumMergeSignature(candidate.name, candidate.albumArtistName);
+        if (sig && !candidateBySig.has(sig)) {
+            candidateBySig.set(sig, candidate);
+        }
+    }
+
+    const out: JumpBackInAlbum[] = [];
+    const usedIds = new Set<string>();
+    const usedSigs = new Set<string>();
+
+    for (const existing of current) {
+        if (out.length >= limit) break;
+        const sig = buildAlbumMergeSignature(existing.name, existing.albumArtistName);
+        const match = candidateById.get(existing.id) ?? (sig ? candidateBySig.get(sig) : undefined);
+        const kept: JumpBackInAlbum = match
+            ? {
+                  ...existing,
+                  imageUrl: existing.imageUrl || match.imageUrl || null,
+                  lastPlayedAt: Math.max(existing.lastPlayedAt, match.lastPlayedAt),
+                  lastTrackId: match.lastTrackId ?? existing.lastTrackId ?? null,
+                  lastTrackName: match.lastTrackName ?? existing.lastTrackName ?? null,
+                  playCount: Math.max(existing.playCount, match.playCount),
+              }
+            : existing;
+        out.push(kept);
+        usedIds.add(existing.id);
+        if (match?.id) usedIds.add(match.id);
+        if (sig) usedSigs.add(sig);
+    }
+
+    if (out.length < limit) {
+        for (const candidate of candidates) {
+            if (out.length >= limit) break;
+            const sig = buildAlbumMergeSignature(candidate.name, candidate.albumArtistName);
+            if (usedIds.has(candidate.id) || (sig && usedSigs.has(sig))) continue;
+            out.push(candidate);
+            usedIds.add(candidate.id);
+            if (sig) usedSigs.add(sig);
+        }
+    }
+
+    return out;
+}
+
+/**
  * Applies rank hysteresis when refreshing a shelf so nearly tied items stay pinned in place
  * instead of ping-ponging across sessions. Incumbents remain unless missing from candidates
  * or decisively outranked by a challenger.
