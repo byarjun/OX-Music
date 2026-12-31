@@ -254,6 +254,7 @@ export const HOME_SHELF_TTL_MS = {
 
 export const FREQUENT_REFRESH_PLAY_DELTA = 5;
 
+const PENDING_SNAPSHOT_STORAGE_PREFIX = OX_STORAGE_PREFIXES.homePendingSnapshot;
 const SNAPSHOT_STORAGE_PREFIX = OX_STORAGE_PREFIXES.homeSnapshot;
 const SNAPSHOT_MAX_ITEMS = 12;
 
@@ -670,6 +671,15 @@ export function buildUserTasteProfile(args: {
     };
 }
 
+export function clearPendingHomeSnapshot(cacheKey: string): void {
+    try {
+        if (typeof localStorage === 'undefined') return;
+        localStorage.removeItem(`${PENDING_SNAPSHOT_STORAGE_PREFIX}${cacheKey}`);
+    } catch {
+        // Ignore storage errors
+    }
+}
+
 export function countQualifyingPlays(history: OxPlayHistoryEntry[]): number {
     let total = 0;
     for (const entry of history) {
@@ -773,6 +783,16 @@ export function getTimeContext(hour = new Date().getHours()): {
     return { greeting: 'Late night vibes', timeOfDay: 'night' };
 }
 
+export function hasCoreHomeSections(data?: null | Partial<OxHomeSnapshotState>): boolean {
+    if (!data) return false;
+    return Boolean(
+        data.albumsForYou?.length &&
+        data.artists?.length &&
+        data.madeForYou?.length &&
+        data.quickPicks?.length,
+    );
+}
+
 export function interleaveLists<T>(sources: T[][]): T[] {
     const maxLen = sources.reduce((max, arr) => Math.max(max, arr.length), 0);
     const out: T[] = [];
@@ -830,6 +850,23 @@ export function isExcludedHomeSong(song?: null | Partial<Song>): boolean {
     return false;
 }
 
+export function mergeNonEmptyHomeSections(
+    prev: null | OxHomeSnapshotState,
+    next: OxHomeSnapshotState,
+): OxHomeSnapshotState {
+    if (!prev) return next;
+    return {
+        albumsForYou: next.albumsForYou.length > 0 ? next.albumsForYou : prev.albumsForYou,
+        artists: next.artists.length > 0 ? next.artists : prev.artists,
+        forgottenFavorites: next.forgottenFavorites,
+        frequentSongs: next.frequentSongs.length > 0 ? next.frequentSongs : prev.frequentSongs,
+        jumpBackIn: next.jumpBackIn.length > 0 ? next.jumpBackIn : prev.jumpBackIn,
+        madeForYou: next.madeForYou.length > 0 ? next.madeForYou : prev.madeForYou,
+        quickPicks: next.quickPicks.length > 0 ? next.quickPicks : prev.quickPicks,
+        stage: next.stage,
+    };
+}
+
 export function pickSurpriseItem(args: {
     editorialItems: OxYTItem[];
     personalSongs: Song[];
@@ -852,6 +889,29 @@ export function pickSurpriseItem(args: {
     }
 
     return null;
+}
+
+export function promotePendingHomeSnapshot(cacheKey: string): null | {
+    data: OxHomeSnapshotState;
+    meta?: HomeShelfMeta;
+    updatedAt: number;
+} {
+    const active = readHomeSnapshot(cacheKey);
+    const pending = readPendingHomeSnapshot(cacheKey);
+    if (!pending) {
+        return active;
+    }
+
+    const mergedData = mergeNonEmptyHomeSections(active?.data ?? null, pending.data);
+    const mergedMeta = pending.meta ?? active?.meta;
+    const updatedAt = pending.updatedAt || Date.now();
+    writeHomeSnapshot(cacheKey, mergedData, updatedAt, mergedMeta);
+    clearPendingHomeSnapshot(cacheKey);
+    return {
+        data: mergedData,
+        ...(mergedMeta ? { meta: mergedMeta } : {}),
+        updatedAt,
+    };
 }
 
 export function rankMadeForYouCollections(args: {
@@ -1207,98 +1267,15 @@ export function readHomeSnapshot(cacheKey: string): null | {
     meta?: HomeShelfMeta;
     updatedAt: number;
 } {
-    try {
-        if (typeof localStorage === 'undefined') return null;
-        const raw = localStorage.getItem(`${SNAPSHOT_STORAGE_PREFIX}${cacheKey}`);
-        if (!raw) return null;
-        const parsed = JSON.parse(raw) as {
-            data?: Partial<OxHomeSnapshotState>;
-            meta?: Partial<HomeShelfMeta>;
-            updatedAt?: number;
-        };
-        if (!parsed || typeof parsed !== 'object' || !parsed.data) return null;
+    return readSnapshotByPrefix(SNAPSHOT_STORAGE_PREFIX, cacheKey);
+}
 
-        const filterAlbumEntry = (entry: OxHomeAlbumEntry) =>
-            isRealAlbumMeta(
-                entry?.data?.browseId || entry?.data?.id,
-                entry?.data?.title || entry?.title,
-                entry?.subtitle,
-            );
-        const filterCollectionEntry = (entry: OxHomeCollectionEntry) =>
-            entry?.kind === 'playlist'
-                ? !isExcludedHomePlaylist(entry.data)
-                : filterAlbumEntry(entry);
-
-        const rawMeta = parsed.meta;
-        const validDayPart = (v: unknown): v is TimeOfDay =>
-            v === 'morning' || v === 'afternoon' || v === 'evening' || v === 'night';
-        const meta: HomeShelfMeta | undefined =
-            rawMeta && typeof rawMeta === 'object'
-                ? {
-                      albumsForYouAt:
-                          typeof rawMeta.albumsForYouAt === 'number' ? rawMeta.albumsForYouAt : 0,
-                      albumsForYouDay:
-                          typeof rawMeta.albumsForYouDay === 'string'
-                              ? rawMeta.albumsForYouDay
-                              : '',
-                      frequentSongsAt:
-                          typeof rawMeta.frequentSongsAt === 'number' ? rawMeta.frequentSongsAt : 0,
-                      frequentSongsPlays:
-                          typeof rawMeta.frequentSongsPlays === 'number'
-                              ? rawMeta.frequentSongsPlays
-                              : 0,
-                      jumpBackInAt:
-                          typeof rawMeta.jumpBackInAt === 'number' ? rawMeta.jumpBackInAt : 0,
-                      ...(typeof rawMeta.lastTastePlayAt === 'number'
-                          ? { lastTastePlayAt: rawMeta.lastTastePlayAt }
-                          : {}),
-                      quickPicksAt:
-                          typeof rawMeta.quickPicksAt === 'number' ? rawMeta.quickPicksAt : 0,
-                      quickPicksDayPart: validDayPart(rawMeta.quickPicksDayPart)
-                          ? rawMeta.quickPicksDayPart
-                          : 'evening',
-                      ...(typeof rawMeta.skipCountTotal === 'number'
-                          ? { skipCountTotal: rawMeta.skipCountTotal }
-                          : {}),
-                  }
-                : undefined;
-
-        return {
-            data: {
-                albumsForYou: Array.isArray(parsed.data.albumsForYou)
-                    ? parsed.data.albumsForYou.filter(filterAlbumEntry)
-                    : [],
-                artists: Array.isArray(parsed.data.artists)
-                    ? parsed.data.artists.filter((artist) => !isExcludedHomeArtist(artist))
-                    : [],
-                forgottenFavorites: [],
-                frequentSongs: Array.isArray(parsed.data.frequentSongs)
-                    ? parsed.data.frequentSongs.filter((song) => !isExcludedHomeSong(song))
-                    : [],
-                jumpBackIn: Array.isArray(parsed.data.jumpBackIn)
-                    ? parsed.data.jumpBackIn.filter((entry) =>
-                          isRealAlbumMeta(entry?.id, entry?.name, entry?.albumArtistName),
-                      )
-                    : [],
-                madeForYou: Array.isArray(parsed.data.madeForYou)
-                    ? parsed.data.madeForYou.filter(filterCollectionEntry)
-                    : [],
-                quickPicks: Array.isArray(parsed.data.quickPicks)
-                    ? parsed.data.quickPicks.filter((song) => !isExcludedHomeSong(song))
-                    : [],
-                stage:
-                    parsed.data.stage === 'established' ||
-                    parsed.data.stage === 'warming' ||
-                    parsed.data.stage === 'new'
-                        ? parsed.data.stage
-                        : 'new',
-            },
-            meta,
-            updatedAt: typeof parsed.updatedAt === 'number' ? parsed.updatedAt : 0,
-        };
-    } catch {
-        return null;
-    }
+export function readPendingHomeSnapshot(cacheKey: string): null | {
+    data: OxHomeSnapshotState;
+    meta?: HomeShelfMeta;
+    updatedAt: number;
+} {
+    return readSnapshotByPrefix(PENDING_SNAPSHOT_STORAGE_PREFIX, cacheKey);
 }
 
 export function resolveExploreTargetsForLanguages(
@@ -2278,25 +2255,16 @@ export function writeHomeSnapshot(
     now = Date.now(),
     meta?: HomeShelfMeta,
 ): void {
-    try {
-        if (typeof localStorage === 'undefined') return;
-        const compact: OxHomeSnapshotState = {
-            albumsForYou: data.albumsForYou.slice(0, SNAPSHOT_MAX_ITEMS),
-            artists: data.artists.slice(0, SNAPSHOT_MAX_ITEMS),
-            forgottenFavorites: data.forgottenFavorites.slice(0, 6),
-            frequentSongs: data.frequentSongs.slice(0, 6),
-            jumpBackIn: data.jumpBackIn.slice(0, 8),
-            madeForYou: data.madeForYou.slice(0, SNAPSHOT_MAX_ITEMS),
-            quickPicks: data.quickPicks.slice(0, SNAPSHOT_MAX_ITEMS),
-            stage: data.stage,
-        };
-        localStorage.setItem(
-            `${SNAPSHOT_STORAGE_PREFIX}${cacheKey}`,
-            JSON.stringify({ data: compact, ...(meta ? { meta } : {}), updatedAt: now }),
-        );
-    } catch {
-        // Ignore storage quota or serialization errors
-    }
+    writeSnapshotByPrefix(SNAPSHOT_STORAGE_PREFIX, cacheKey, data, now, meta);
+}
+
+export function writePendingHomeSnapshot(
+    cacheKey: string,
+    data: OxHomeSnapshotState,
+    now = Date.now(),
+    meta?: HomeShelfMeta,
+): void {
+    writeSnapshotByPrefix(PENDING_SNAPSHOT_STORAGE_PREFIX, cacheKey, data, now, meta);
 }
 
 function buildAlbumMergeSignature(name?: null | string, artistName?: null | string): string {
@@ -2415,4 +2383,134 @@ function normalizeTextToken(value?: null | string): string {
         .replace(/[^\p{L}\p{N}\s]+/gu, ' ')
         .replace(/\s+/g, ' ')
         .trim();
+}
+
+function readSnapshotByPrefix(
+    prefix: string,
+    cacheKey: string,
+): null | {
+    data: OxHomeSnapshotState;
+    meta?: HomeShelfMeta;
+    updatedAt: number;
+} {
+    try {
+        if (typeof localStorage === 'undefined') return null;
+        const raw = localStorage.getItem(`${prefix}${cacheKey}`);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw) as {
+            data?: Partial<OxHomeSnapshotState>;
+            meta?: Partial<HomeShelfMeta>;
+            updatedAt?: number;
+        };
+        if (!parsed || typeof parsed !== 'object' || !parsed.data) return null;
+
+        const filterAlbumEntry = (entry: OxHomeAlbumEntry) =>
+            isRealAlbumMeta(
+                entry?.data?.browseId || entry?.data?.id,
+                entry?.data?.title || entry?.title,
+                entry?.subtitle,
+            );
+        const filterCollectionEntry = (entry: OxHomeCollectionEntry) =>
+            entry?.kind === 'playlist'
+                ? !isExcludedHomePlaylist(entry.data)
+                : filterAlbumEntry(entry);
+
+        const rawMeta = parsed.meta;
+        const validDayPart = (v: unknown): v is TimeOfDay =>
+            v === 'morning' || v === 'afternoon' || v === 'evening' || v === 'night';
+        const meta: HomeShelfMeta | undefined =
+            rawMeta && typeof rawMeta === 'object'
+                ? {
+                      albumsForYouAt:
+                          typeof rawMeta.albumsForYouAt === 'number' ? rawMeta.albumsForYouAt : 0,
+                      albumsForYouDay:
+                          typeof rawMeta.albumsForYouDay === 'string'
+                              ? rawMeta.albumsForYouDay
+                              : '',
+                      frequentSongsAt:
+                          typeof rawMeta.frequentSongsAt === 'number' ? rawMeta.frequentSongsAt : 0,
+                      frequentSongsPlays:
+                          typeof rawMeta.frequentSongsPlays === 'number'
+                              ? rawMeta.frequentSongsPlays
+                              : 0,
+                      jumpBackInAt:
+                          typeof rawMeta.jumpBackInAt === 'number' ? rawMeta.jumpBackInAt : 0,
+                      ...(typeof rawMeta.lastTastePlayAt === 'number'
+                          ? { lastTastePlayAt: rawMeta.lastTastePlayAt }
+                          : {}),
+                      quickPicksAt:
+                          typeof rawMeta.quickPicksAt === 'number' ? rawMeta.quickPicksAt : 0,
+                      quickPicksDayPart: validDayPart(rawMeta.quickPicksDayPart)
+                          ? rawMeta.quickPicksDayPart
+                          : 'evening',
+                      ...(typeof rawMeta.skipCountTotal === 'number'
+                          ? { skipCountTotal: rawMeta.skipCountTotal }
+                          : {}),
+                  }
+                : undefined;
+
+        return {
+            data: {
+                albumsForYou: Array.isArray(parsed.data.albumsForYou)
+                    ? parsed.data.albumsForYou.filter(filterAlbumEntry)
+                    : [],
+                artists: Array.isArray(parsed.data.artists)
+                    ? parsed.data.artists.filter((artist) => !isExcludedHomeArtist(artist))
+                    : [],
+                forgottenFavorites: [],
+                frequentSongs: Array.isArray(parsed.data.frequentSongs)
+                    ? parsed.data.frequentSongs.filter((song) => !isExcludedHomeSong(song))
+                    : [],
+                jumpBackIn: Array.isArray(parsed.data.jumpBackIn)
+                    ? parsed.data.jumpBackIn.filter((entry) =>
+                          isRealAlbumMeta(entry?.id, entry?.name, entry?.albumArtistName),
+                      )
+                    : [],
+                madeForYou: Array.isArray(parsed.data.madeForYou)
+                    ? parsed.data.madeForYou.filter(filterCollectionEntry)
+                    : [],
+                quickPicks: Array.isArray(parsed.data.quickPicks)
+                    ? parsed.data.quickPicks.filter((song) => !isExcludedHomeSong(song))
+                    : [],
+                stage:
+                    parsed.data.stage === 'established' ||
+                    parsed.data.stage === 'warming' ||
+                    parsed.data.stage === 'new'
+                        ? parsed.data.stage
+                        : 'new',
+            },
+            meta,
+            updatedAt: typeof parsed.updatedAt === 'number' ? parsed.updatedAt : 0,
+        };
+    } catch {
+        return null;
+    }
+}
+
+function writeSnapshotByPrefix(
+    prefix: string,
+    cacheKey: string,
+    data: OxHomeSnapshotState,
+    now = Date.now(),
+    meta?: HomeShelfMeta,
+): void {
+    try {
+        if (typeof localStorage === 'undefined') return;
+        const compact: OxHomeSnapshotState = {
+            albumsForYou: data.albumsForYou.slice(0, SNAPSHOT_MAX_ITEMS),
+            artists: data.artists.slice(0, SNAPSHOT_MAX_ITEMS),
+            forgottenFavorites: data.forgottenFavorites.slice(0, 6),
+            frequentSongs: data.frequentSongs.slice(0, 6),
+            jumpBackIn: data.jumpBackIn.slice(0, 8),
+            madeForYou: data.madeForYou.slice(0, SNAPSHOT_MAX_ITEMS),
+            quickPicks: data.quickPicks.slice(0, SNAPSHOT_MAX_ITEMS),
+            stage: data.stage,
+        };
+        localStorage.setItem(
+            `${prefix}${cacheKey}`,
+            JSON.stringify({ data: compact, ...(meta ? { meta } : {}), updatedAt: now }),
+        );
+    } catch {
+        // Ignore storage quota or serialization errors
+    }
 }

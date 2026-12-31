@@ -19,6 +19,7 @@ export const OX_STORAGE_KEYS = {
 } as const;
 
 export const OX_STORAGE_PREFIXES = {
+    homePendingSnapshot: 'ox_home_pending_snapshot_v1:',
     homeSnapshot: 'ox_home_snapshot_v3:',
     playlistFolderState: 'ox:playlist-folder-state:',
     playlistSongs: 'ox_playlist_songs_',

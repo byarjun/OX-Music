@@ -72,6 +72,7 @@ import {
     extractArtistsFromSongs,
     getLocalDayKey,
     getTimeContext,
+    hasCoreHomeSections,
     HOME_LANGUAGE_OPTIONS,
     type HomeShelfMeta,
     interleaveLists,
@@ -80,9 +81,11 @@ import {
     isExcludedHomeSong,
     JumpBackInAlbum,
     ListenerStage,
+    mergeNonEmptyHomeSections,
     OxHomeAlbumEntry,
     OxHomeCollectionEntry,
     OxHomeSnapshotState,
+    promotePendingHomeSnapshot,
     rankMadeForYouCollections,
     rankQuickPicksPersonalized,
     readHomeSnapshot,
@@ -98,6 +101,7 @@ import {
     TimeOfDay,
     UserTasteProfile,
     writeHomeSnapshot,
+    writePendingHomeSnapshot,
 } from '/@/renderer/features/home/utils/ox-home-engine';
 import { usePlayer } from '/@/renderer/features/player/context/player-context';
 import { getPlaybackHistorySnapshot } from '/@/renderer/features/player/engine/playback-history';
@@ -144,21 +148,22 @@ interface CachedOxHomeEntry {
 type OxHomeState = OxHomeSnapshotState;
 
 const OX_HOME_CACHE_TTL_MS = 1000 * 60 * 60 * 4;
+const NEXT_OPEN_PREP_DEBOUNCE_MS = 4_000;
 const oxHomeFeedCache = createTimedMemoryCache<CachedOxHomeEntry>(OX_HOME_CACHE_TTL_MS);
+const sessionLockedHomes = new Map<string, CachedOxHomeEntry>();
+const sessionPromotedKeys = new Set<string>();
 let latestHistoryDirtyAt = 0;
 let latestTasteDirtyAt = 0;
 let homeDirtyListenersAttached = false;
+let activeHomeLanguages: string[] = ['all'];
+let activeHomeCacheKey = '';
+let pendingPrepTimer: null | ReturnType<typeof setTimeout> = null;
+let pendingPrepController: AbortController | null = null;
+let pendingPrepGeneration = 0;
+let liveJumpBackInListener: (() => void) | null = null;
 const EMPTY_EXCLUDED_IDS = new Set<string>();
 const MAX_LOCAL_BASELINE_CACHE = 4;
 
-interface CachedLocalBaselineEntry {
-    hasAnyLocalOrCachedContent: boolean;
-    key: string;
-    state: OxHomeState;
-    tasteProfile: UserTasteProfile;
-}
-
-const localBaselineCache = new Map<string, CachedLocalBaselineEntry>();
 const snapshotRawCache = new Map<
     string,
     { parsed: ReturnType<typeof readHomeSnapshot>; rawSig: string }
@@ -288,16 +293,6 @@ function buildAlbumExclusionSigs(name?: null | string, artist?: null | string): 
     return out;
 }
 
-function buildBaselineCacheKey(args: {
-    allMode: boolean;
-    cacheKey: string;
-    contextUpdatedAt: number;
-    hasContextAlbums: boolean;
-    timeOfDay: TimeOfDay;
-}): string {
-    return `${args.cacheKey}|${args.allMode ? '1' : '0'}|${args.timeOfDay}|${args.contextUpdatedAt}|${args.hasContextAlbums ? '1' : '0'}|${getHistoryStorageVersion()}`;
-}
-
 function buildExcludedAlbumSet(
     jumpBackIn: JumpBackInAlbum[],
     extra?: OxHomeAlbumEntry[],
@@ -340,137 +335,15 @@ function buildSimpleAlbumSig(name?: null | string, artist?: null | string): stri
     return `${cleanName}::${cleanArtist}`;
 }
 
-function computeLocalHomeBaseline(args: {
-    allMode: boolean;
-    jumpBackInContext: JumpBackInFilterContext;
-    snapshotData?: null | OxHomeState;
-    timeOfDay: TimeOfDay;
-}): {
-    hasAnyLocalOrCachedContent: boolean;
-    state: OxHomeState;
-    tasteProfile: UserTasteProfile;
-} {
-    const { allMode, snapshotData, timeOfDay } = args;
-    const { albumHistory, favoriteAlbums, favoriteArtists, favorites, history, playlistSongs } =
-        readHomeTasteSignals();
-    const hiddenIds = EMPTY_EXCLUDED_IDS;
-    const playbackSnapshot = getPlaybackHistorySnapshot({ externalHistory: history });
-
-    const tasteProfile = buildUserTasteProfile({
-        albumHistory,
-        excludedIds: hiddenIds,
-        favoriteAlbums,
-        favoriteArtists,
-        favorites,
-        history,
-        playbackSnapshot,
-        playlistSongs,
-        timeOfDay,
-    });
-
-    const jumpBackIn = (
-        allMode
-            ? selectJumpBackInAlbums({
-                  albumHistory,
-                  favoriteSongs: favorites,
-                  history,
-                  limit: 8,
-                  playlistSongs,
-              })
-            : snapshotData?.jumpBackIn?.length
-              ? snapshotData.jumpBackIn
-              : selectJumpBackInAlbums({
-                    albumHistory,
-                    favoriteSongs: favorites,
-                    history,
-                    limit: 8,
-                    playlistSongs,
-                })
-    ).filter((entry) => entry.sourceContext !== 'suggested');
-
-    const frequentSongs = selectFrequentListeningSongs({
-        excludedIds: hiddenIds,
-        favorites,
-        history,
-        limit: 6,
-        playbackSnapshot,
-        skippedIds: tasteProfile.skippedIds,
-    });
-
-    const jumpBackInExcluded = buildExcludedAlbumSet(jumpBackIn);
-    const localAlbums = selectPersonalizedAlbums({
-        excludeAlbumIds: jumpBackInExcluded,
-        favoriteAlbums,
-        favorites,
-        homeAlbums: snapshotData?.albumsForYou.map((e) => e.data) || [],
-        limit: 8,
-        relatedSongs: history.slice(0, 12).map((e) => e.song),
-        tasteProfile,
-    });
-
-    const localQuickPicks = rankQuickPicksPersonalized({
-        avoidIds: buildSongExcludeSet(frequentSongs),
-        editorialSongs: snapshotData?.quickPicks || [],
-        excludedIds: hiddenIds,
-        favorites,
-        history,
-        limit: 12,
-        playbackSnapshot,
-        playlistSongs,
-        relatedSongs: [],
-        tasteProfile,
-    });
-
-    const localArtists = dedupeArtists(
-        [
-            ...tasteProfile.topArtists,
-            ...(tasteProfile.stage === 'established' && tasteProfile.topArtists.length >= 6
-                ? []
-                : snapshotData?.artists || []),
-        ],
-        12,
-    );
-
-    const albumsForYou =
-        localAlbums.length > 0
-            ? localAlbums
-            : filterOutExcludedAlbums(snapshotData?.albumsForYou || [], jumpBackInExcluded);
-    const quickPicks =
-        localQuickPicks.length > 0 ? localQuickPicks : snapshotData?.quickPicks || [];
-    const forgottenFavorites = selectForgottenFavorites({
-        excludeIds: buildSongExcludeSet([...frequentSongs, ...quickPicks]),
-        favorites,
-        history,
-        limit: 6,
-    });
-    const madeForYou = snapshotData?.madeForYou || [];
-    const artists = (localArtists.length > 0 ? localArtists : snapshotData?.artists || []).filter(
-        (artist) => !isExcludedHomeArtist(artist),
-    );
-    const stage: ListenerStage = tasteProfile.stage;
-
-    const hasAnyLocalOrCachedContent =
-        jumpBackIn.length > 0 ||
-        albumsForYou.length > 0 ||
-        frequentSongs.length > 0 ||
-        quickPicks.length > 0 ||
-        forgottenFavorites.length > 0 ||
-        madeForYou.length > 0 ||
-        artists.length > 0;
-
+function createEmptyJumpBackInContext(allMode: boolean): JumpBackInFilterContext {
     return {
-        hasAnyLocalOrCachedContent,
-        state: {
-            albumsForYou,
-            artists,
-            forgottenFavorites,
-            frequentSongs,
-            jumpBackIn,
-            madeForYou,
-            quickPicks,
-            stage,
-        },
-        tasteProfile,
+        allMode,
+        fallbackAlbums: [],
+        favorites: [],
+        languageAlbumIds: new Set(),
+        languageArtistNames: new Set(),
+        languageSongIds: new Set(),
+        playlistSongs: [],
     };
 }
 
@@ -637,17 +510,6 @@ function filterOutExcludedAlbums(
     });
 }
 
-function getHistoryStorageVersion(): string {
-    try {
-        if (typeof localStorage === 'undefined') return 'no-storage';
-        const playRaw = localStorage.getItem(OX_STORAGE_KEYS.playHistory) || '';
-        const albumRaw = localStorage.getItem(OX_STORAGE_KEYS.albumHistory) || '';
-        return `${playRaw.length}:${playRaw.slice(0, 96)}|${albumRaw.length}:${albumRaw.slice(0, 96)}`;
-    } catch {
-        return 'err';
-    }
-}
-
 function isAlbumItem(item: OxYTItem): item is OxAlbumItem {
     return item.type === 'album' || ('browseId' in item && 'playlistId' in item);
 }
@@ -667,6 +529,57 @@ function isPlaylistItem(item: OxYTItem): item is OxPlaylistItem {
 
 function isSongItem(item: OxYTItem): item is OxSongItem {
     return item.type === 'song' || ('artists' in item && !('browseId' in item));
+}
+
+function promoteSessionSnapshotOnce(cacheKey: string, allMode: boolean): CachedOxHomeEntry | null {
+    const alreadyLocked = sessionLockedHomes.get(cacheKey);
+    if (alreadyLocked) {
+        return alreadyLocked;
+    }
+
+    if (sessionPromotedKeys.has(cacheKey)) {
+        return null;
+    }
+    sessionPromotedKeys.add(cacheKey);
+
+    const promoted = promotePendingHomeSnapshot(cacheKey);
+    if (
+        !promoted?.data ||
+        (!hasCoreHomeSections(promoted.data) && promoted.data.quickPicks.length === 0)
+    ) {
+        return null;
+    }
+
+    const signals = readHomeTasteSignals();
+    const context: JumpBackInFilterContext = {
+        allMode,
+        fallbackAlbums: [],
+        favorites: signals.favorites,
+        languageAlbumIds: new Set(),
+        languageArtistNames: new Set(),
+        languageSongIds: new Set(),
+        playlistSongs: signals.playlistSongs,
+    };
+    const refreshedJumpBackIn = resolveJumpBackInAlbumsForContext(context);
+    const data: OxHomeState = {
+        ...promoted.data,
+        jumpBackIn: refreshedJumpBackIn,
+    };
+    const entry: CachedOxHomeEntry = {
+        data,
+        jumpBackInContext: context,
+        meta: promoted.meta,
+    };
+    sessionLockedHomes.set(cacheKey, entry);
+    oxHomeFeedCache.set(cacheKey, entry);
+    lastWrittenSnapshotState.set(cacheKey, data);
+    if (
+        promoted.data.jumpBackIn.length !== refreshedJumpBackIn.length ||
+        !areJumpBackInListsEquivalent(promoted.data.jumpBackIn, refreshedJumpBackIn)
+    ) {
+        writeHomeSnapshot(cacheKey, data, Date.now(), promoted.meta);
+    }
+    return entry;
 }
 
 function readHomeSnapshotCached(cacheKey: string): ReturnType<typeof readHomeSnapshot> {
@@ -746,15 +659,12 @@ function scheduleIdleBaselineWork(task: () => void): () => void {
     return () => clearTimeout(timer);
 }
 
-const SNAPSHOT_WRITE_DEBOUNCE_MS = 400;
 const ARTIST_PREFETCH_CONCURRENCY = 2;
 const DURATION_HYDRATION_CONCURRENCY = 2;
 const attemptedDurationVideoIds = new Set<string>();
 const hydratedDurationCache = new Map<string, number>();
 const prefetchedHomeArtistIds = new Set<string>();
 const lastWrittenSnapshotState = new Map<string, OxHomeState>();
-const pendingSnapshotTimers = new Map<string, ReturnType<typeof setTimeout>>();
-const pendingSnapshotIdleCancels = new Map<string, () => void>();
 
 function applyShelfStabilityPolicy(args: {
     candidateState: OxHomeState;
@@ -921,47 +831,537 @@ function applyShelfStabilityPolicy(args: {
     };
 }
 
-function mergeChangedHomeSections(prev: OxHomeState, next: OxHomeState): OxHomeState {
-    const albumsForYou = areCollectionEntriesEquivalent(prev.albumsForYou, next.albumsForYou)
-        ? prev.albumsForYou
-        : next.albumsForYou;
-    const artists = areArtistListsEquivalent(prev.artists, next.artists)
-        ? prev.artists
-        : next.artists;
-    const forgottenFavorites = areSongListsEquivalent(
-        prev.forgottenFavorites,
-        next.forgottenFavorites,
-    )
-        ? prev.forgottenFavorites
-        : next.forgottenFavorites;
-    const frequentSongs = areSongListsEquivalent(prev.frequentSongs, next.frequentSongs)
-        ? prev.frequentSongs
-        : next.frequentSongs;
-    const jumpBackIn = areJumpBackInListsEquivalent(prev.jumpBackIn, next.jumpBackIn)
-        ? prev.jumpBackIn
-        : next.jumpBackIn;
-    const madeForYou = areCollectionEntriesEquivalent(prev.madeForYou, next.madeForYou)
-        ? prev.madeForYou
-        : next.madeForYou;
-    const quickPicks = areSongListsEquivalent(prev.quickPicks, next.quickPicks)
-        ? prev.quickPicks
-        : next.quickPicks;
-    const stage = next.stage;
+async function fetchCompleteHomeSnapshot(args: {
+    forceTasteRefresh: boolean;
+    languagesToLoad: string[];
+    prevData: null | OxHomeState;
+    prevMeta: HomeShelfMeta | undefined;
+    signal: AbortSignal;
+    timeOfDay: TimeOfDay;
+}): Promise<null | {
+    jumpBackInContext: JumpBackInFilterContext;
+    meta: HomeShelfMeta;
+    state: OxHomeState;
+}> {
+    const { forceTasteRefresh, languagesToLoad, prevData, prevMeta, signal, timeOfDay } = args;
+    const allMode = isAllLanguagesSelection(languagesToLoad);
+    const visitNow = Date.now();
+    const visitSignals = readHomeTasteSignals();
+    const { albumHistory, favoriteAlbums, favoriteArtists, favorites, history, playlistSongs } =
+        visitSignals;
+    const hiddenIds = EMPTY_EXCLUDED_IDS;
+    const playbackSnapshot = getPlaybackHistorySnapshot({ externalHistory: history });
+    const visitQualifyingPlays = countQualifyingPlays(history);
+    const visitLatestQualifyingPlayAt = resolveLatestQualifyingPlayAt(albumHistory, history);
+    const visitLatestPlayAt = Math.max(latestHistoryDirtyAt, visitLatestQualifyingPlayAt);
+    const visitSkipCountTotal = countTotalSkips(playbackSnapshot);
+    const tasteProfile = buildUserTasteProfile({
+        albumHistory,
+        excludedIds: hiddenIds,
+        favoriteAlbums,
+        favoriteArtists,
+        favorites,
+        history,
+        playbackSnapshot,
+        playlistSongs,
+        timeOfDay,
+    });
 
-    if (
-        albumsForYou === prev.albumsForYou &&
-        artists === prev.artists &&
-        forgottenFavorites === prev.forgottenFavorites &&
-        frequentSongs === prev.frequentSongs &&
-        jumpBackIn === prev.jumpBackIn &&
-        madeForYou === prev.madeForYou &&
-        quickPicks === prev.quickPicks &&
-        stage === prev.stage
-    ) {
-        return prev;
+    const explorePromise = fetchOxExplorePage({ signal }).catch(() => null);
+    const chartsPromise = fetchOxChartsPage({ signal }).catch(() => null);
+    const homePromise = allMode
+        ? fetchOxHomePage({ signal }).catch(() => null)
+        : Promise.resolve(null);
+
+    if (allMode) {
+        const seedIds = tasteProfile.diverseSeeds
+            .map((s) => resolveSongVideoId(s) || s.id)
+            .filter(Boolean);
+        const artistIds = resolveArtistFetchTargets(tasteProfile, 3);
+
+        const [nextSettled, relatedSettled, artistSettled, exploreRes, chartsRes, homeRes] =
+            await Promise.all([
+                Promise.allSettled(
+                    seedIds.slice(0, 2).map((id) => fetchOxNextRadio({ signal, videoId: id })),
+                ),
+                Promise.allSettled(seedIds.map((id) => fetchOxRelatedPage(id, signal))),
+                Promise.allSettled(artistIds.map((id) => fetchOxArtistPage(id))),
+                explorePromise,
+                chartsPromise,
+                homePromise,
+            ]);
+        if (signal.aborted) return null;
+
+        const stage1NextSongs: Song[] = [];
+        for (const res of nextSettled) {
+            if (res.status === 'fulfilled' && res.value?.items?.length) {
+                stage1NextSongs.push(...res.value.items);
+            }
+        }
+
+        const stage1RelatedSongs: Song[] = [];
+        const stage1RelatedArtistNames: string[] = [];
+        for (const res of relatedSettled) {
+            if (res.status === 'fulfilled' && res.value?.sections?.length) {
+                const extractedRel = extractSectionsFromHomeResponse(res.value.sections);
+                stage1RelatedSongs.push(...extractedRel.songs);
+                for (const artist of extractedRel.artists) {
+                    if (artist.title) stage1RelatedArtistNames.push(artist.title);
+                }
+            }
+        }
+
+        const resolvedArtistPages = artistSettled
+            .filter(
+                (r): r is PromiseFulfilledResult<Awaited<ReturnType<typeof fetchOxArtistPage>>> =>
+                    r.status === 'fulfilled',
+            )
+            .map((r) => r.value);
+        const {
+            albums: artistAlbums,
+            similarArtists,
+            songs: artistTopSongs,
+        } = extractAlbumsAndSimilarArtistsFromArtistPages(resolvedArtistPages);
+        for (const artist of similarArtists) {
+            if (artist.title) stage1RelatedArtistNames.push(artist.title);
+        }
+
+        let allHomeSections = homeRes?.sections || [];
+        if (allHomeSections.length < 4 && homeRes?.continuation) {
+            const cont = await fetchOxHomePage({
+                continuation: homeRes.continuation,
+                signal,
+            }).catch(() => null);
+            if (signal.aborted) return null;
+            if (cont?.sections?.length) {
+                allHomeSections = [...allHomeSections, ...cont.sections];
+            }
+        }
+
+        const chartsData = extractChartsData(chartsRes?.sections || [], languagesToLoad, true);
+        const extracted = extractSectionsFromHomeResponse(allHomeSections);
+        const editorialSongs = dedupeSongs(extracted.songs, hiddenIds);
+        const newReleaseAlbums = exploreRes?.newReleaseAlbums || [];
+
+        const jumpBackInContext: JumpBackInFilterContext = {
+            allMode: true,
+            fallbackAlbums: [],
+            favorites,
+            languageAlbumIds: new Set(),
+            languageArtistNames: new Set(),
+            languageSongIds: new Set(),
+            playlistSongs,
+        };
+
+        const jumpBackIn = selectJumpBackInAlbums({
+            albumHistory,
+            favoriteSongs: favorites,
+            history,
+            limit: 8,
+            playlistSongs,
+        });
+        const frequentSongs = selectFrequentListeningSongs({
+            excludedIds: hiddenIds,
+            favorites,
+            history,
+            limit: 6,
+            playbackSnapshot,
+            skippedIds: tasteProfile.skippedIds,
+        });
+        const albumsForYou = selectPersonalizedAlbums({
+            artistDiscographyAlbums: artistAlbums,
+            excludeAlbumIds: buildExcludedAlbumSet(jumpBackIn),
+            favoriteAlbums,
+            favorites,
+            homeAlbums: extracted.albums,
+            limit: 8,
+            newReleaseAlbums,
+            relatedSongs: [...stage1NextSongs, ...stage1RelatedSongs],
+            tasteProfile,
+        });
+        const quickPicks = rankQuickPicksPersonalized({
+            artistSongs: artistTopSongs,
+            avoidIds: buildSongExcludeSet(frequentSongs),
+            editorialSongs,
+            excludedIds: hiddenIds,
+            favorites,
+            history,
+            limit: 12,
+            nextSongs: stage1NextSongs,
+            playbackSnapshot,
+            playlistSongs,
+            relatedArtistNames: stage1RelatedArtistNames,
+            relatedSongs: stage1RelatedSongs,
+            tasteProfile,
+        });
+        const forgottenFavorites = selectForgottenFavorites({
+            excludeIds: buildSongExcludeSet([...frequentSongs, ...quickPicks]),
+            favorites,
+            history,
+            limit: 6,
+        });
+        const madeForYou = rankMadeForYouCollections({
+            chartPlaylists: chartsData.playlists,
+            excludeAlbumIds: buildExcludedAlbumSet(jumpBackIn, albumsForYou),
+            homeAlbums: extracted.albums,
+            homePlaylists: extracted.playlists,
+            limit: 12,
+            tasteProfile,
+        });
+        const discoveryArtists = extractArtistsFromSongs(
+            [...stage1NextSongs, ...stage1RelatedSongs, ...quickPicks],
+            12,
+        );
+        const artists =
+            tasteProfile.stage === 'established' && tasteProfile.topArtists.length >= 6
+                ? dedupeArtists([...tasteProfile.topArtists, ...similarArtists], 12)
+                : dedupeArtists(
+                      [
+                          ...tasteProfile.topArtists,
+                          ...similarArtists,
+                          ...discoveryArtists,
+                          ...extracted.artists,
+                          ...chartsData.artists,
+                      ],
+                      12,
+                  );
+
+        const rawHomeState: OxHomeState = {
+            albumsForYou,
+            artists,
+            forgottenFavorites,
+            frequentSongs,
+            jumpBackIn,
+            madeForYou,
+            quickPicks,
+            stage: tasteProfile.stage,
+        };
+        const stabilized = applyShelfStabilityPolicy({
+            candidateState: rawHomeState,
+            forceTasteRefresh,
+            latestContainerPlayAt: visitLatestPlayAt,
+            latestQualifyingPlayAt: visitLatestQualifyingPlayAt,
+            now: visitNow,
+            prevData,
+            prevMeta,
+            qualifyingPlays: visitQualifyingPlays,
+            skipCountTotal: visitSkipCountTotal,
+            timeOfDay,
+        });
+        const safeState = mergeNonEmptyHomeSections(prevData, stabilized.state);
+        if (!hasCoreHomeSections(safeState) && prevData && hasCoreHomeSections(prevData)) {
+            return null;
+        }
+        return {
+            jumpBackInContext,
+            meta: stabilized.meta,
+            state: safeState,
+        };
     }
 
-    return {
+    const popularQueries = resolvePopularQueriesForLanguages(languagesToLoad);
+    const isNewListener = tasteProfile.stage === 'new';
+    const popularSongsPromise = isNewListener
+        ? Promise.all(
+              popularQueries.map((entry) =>
+                  fetchOxPopularSongsForQuery({
+                      query: entry.query,
+                      signal,
+                  }).catch(() => [] as Song[]),
+              ),
+          )
+        : Promise.resolve(null);
+    const [exploreRes, chartsRes, initialPopularLists] = await Promise.all([
+        explorePromise,
+        chartsPromise,
+        popularSongsPromise,
+    ]);
+    if (signal.aborted) return null;
+
+    const chartsData = extractChartsData(chartsRes?.sections || [], languagesToLoad, false);
+    const moodItems: OxMoodGenreItem[] = (exploreRes?.moodAndGenres || []).flatMap(
+        (category) => category.items || [],
+    );
+    const targets = resolveExploreTargetsForLanguages(languagesToLoad, moodItems);
+
+    const browseResponses = await Promise.all(
+        targets.map((target) =>
+            fetchOxBrowsePage({
+                browseId: target.browseId,
+                params: target.params,
+                signal,
+            }).catch(() => null),
+        ),
+    );
+    if (signal.aborted) return null;
+
+    const perLanguageSongs: Song[][] = [];
+    const perLanguageAlbums: OxAlbumItem[] = [];
+    const perLanguagePlaylists: OxPlaylistItem[] = [];
+
+    for (const response of browseResponses) {
+        if (!response?.sections?.length) continue;
+        const parsed = extractSectionsFromHomeResponse(response.sections);
+        if (parsed.songs.length > 0) perLanguageSongs.push(parsed.songs);
+        if (parsed.albums.length > 0) perLanguageAlbums.push(...parsed.albums);
+        if (parsed.playlists.length > 0) perLanguagePlaylists.push(...parsed.playlists);
+    }
+
+    if (isNewListener) {
+        const popularLists = (initialPopularLists || []).filter((list) => list.length > 0);
+        const popularSongs = interleaveLists(popularLists);
+        const browseSongs = interleaveLists(perLanguageSongs);
+        const hasCompletePopular =
+            popularLists.length >= popularQueries.length && popularSongs.length >= 12;
+        const preferPopularOnly = hasCompletePopular && languagesToLoad.includes('english');
+        const strictLanguageSongs = dedupeSongs(
+            popularSongs.length > 0
+                ? preferPopularOnly
+                    ? popularSongs
+                    : [...popularSongs, ...browseSongs]
+                : browseSongs,
+            hiddenIds,
+        );
+        const starterAlbums = selectPersonalizedAlbums({
+            artistDiscographyAlbums: [],
+            excludeAlbumIds: new Set(),
+            favoriteAlbums: [],
+            favorites: [],
+            homeAlbums: perLanguageAlbums,
+            limit: 8,
+            relatedSongs: [],
+            tasteProfile,
+        });
+        const starterMadeForYou = rankMadeForYouCollections({
+            chartPlaylists: chartsData.playlists,
+            excludeAlbumIds: buildExcludedAlbumSet([], starterAlbums),
+            homeAlbums: perLanguageAlbums,
+            homePlaylists: perLanguagePlaylists,
+            limit: 12,
+            tasteProfile,
+        });
+        const starterArtistSource =
+            hasCompletePopular || popularSongs.length >= 6
+                ? dedupeSongs(popularSongs, hiddenIds)
+                : strictLanguageSongs;
+        const starterArtists = dedupeArtists(extractArtistsFromSongs(starterArtistSource, 12), 12);
+        const starterQuickPicks = strictLanguageSongs.slice(0, 12);
+        const starterState = mergeNonEmptyHomeSections(prevData, {
+            albumsForYou: starterAlbums,
+            artists: starterArtists,
+            forgottenFavorites: [],
+            frequentSongs: [],
+            jumpBackIn: [],
+            madeForYou: starterMadeForYou,
+            quickPicks: starterQuickPicks,
+            stage: 'new',
+        });
+        const starterMeta: HomeShelfMeta = {
+            ...createDefaultHomeShelfMeta(Date.now(), timeOfDay),
+            lastTastePlayAt: 0,
+            skipCountTotal: visitSkipCountTotal,
+        };
+        const jumpBackInContext: JumpBackInFilterContext = {
+            allMode: false,
+            fallbackAlbums: [],
+            favorites: [],
+            languageAlbumIds: new Set(
+                perLanguageAlbums.map((alb) => alb.browseId || alb.id).filter(Boolean),
+            ),
+            languageArtistNames: new Set(
+                strictLanguageSongs
+                    .flatMap((song) =>
+                        song.artists.map((artist) => artist.name.trim().toLowerCase()),
+                    )
+                    .filter(Boolean),
+            ),
+            languageSongIds: new Set(
+                strictLanguageSongs
+                    .map((song) => resolveSongVideoId(song) || song.id)
+                    .filter(Boolean),
+            ),
+            playlistSongs: [],
+        };
+        if (!hasCoreHomeSections(starterState) && prevData && hasCoreHomeSections(prevData)) {
+            return null;
+        }
+        return {
+            jumpBackInContext,
+            meta: starterMeta,
+            state: starterState,
+        };
+    }
+
+    if (perLanguageSongs.length === 0 && popularQueries.length > 0) {
+        const fallbackPopular = await Promise.all(
+            popularQueries.map((entry) =>
+                fetchOxPopularSongsForQuery({
+                    query: entry.query,
+                    signal,
+                }).catch(() => [] as Song[]),
+            ),
+        );
+        if (signal.aborted) return null;
+        for (const list of fallbackPopular) {
+            if (list.length > 0) perLanguageSongs.push(list);
+        }
+    }
+
+    const languageSongs = dedupeSongs(interleaveLists(perLanguageSongs), hiddenIds);
+    const personalSeedIds = [
+        ...tasteProfile.diverseSeeds,
+        ...favorites,
+        ...history.map((e) => e.song),
+    ]
+        .map((s) => resolveSongVideoId(s) || s.id)
+        .filter((id, idx, arr) => Boolean(id) && arr.indexOf(id) === idx)
+        .slice(0, 3);
+    const topLangSeeds =
+        personalSeedIds.length > 0
+            ? personalSeedIds
+            : languageSongs
+                  .slice(0, 2)
+                  .map((s) => resolveSongVideoId(s) || s.id)
+                  .filter(Boolean);
+    const personalArtistTargets = resolveArtistFetchTargets(tasteProfile, 3);
+    const fallbackLangArtistTargets = extractArtistsFromSongs(languageSongs, 2)
+        .map((artist) => artist.id?.trim() || artist.title?.trim())
+        .filter((id): id is string => Boolean(id));
+    const langArtistTargets =
+        personalArtistTargets.length > 0 ? personalArtistTargets : fallbackLangArtistTargets;
+
+    const [nextLangSettled, relatedResults, langArtistSettled] = await Promise.all([
+        Promise.allSettled(
+            topLangSeeds.slice(0, 2).map((id) => fetchOxNextRadio({ signal, videoId: id })),
+        ),
+        Promise.allSettled(topLangSeeds.map((id) => fetchOxRelatedPage(id, signal))),
+        Promise.allSettled(langArtistTargets.map((id) => fetchOxArtistPage(id))),
+    ]);
+    if (signal.aborted) return null;
+
+    const nextLangSongs: Song[] = [];
+    for (const res of nextLangSettled) {
+        if (res.status === 'fulfilled' && res.value?.items?.length) {
+            nextLangSongs.push(...res.value.items);
+        }
+    }
+
+    const relatedLangSongsRaw: Song[] = [];
+    const relatedLangArtistNames: string[] = [];
+    for (const res of relatedResults) {
+        if (res.status === 'fulfilled' && res.value?.sections?.length) {
+            const extractedRel = extractSectionsFromHomeResponse(res.value.sections);
+            relatedLangSongsRaw.push(...extractedRel.songs);
+            for (const artist of extractedRel.artists) {
+                if (artist.title) relatedLangArtistNames.push(artist.title);
+            }
+        }
+    }
+    const relatedLangSongs = dedupeSongs(relatedLangSongsRaw, hiddenIds);
+
+    const resolvedLangArtistPages = langArtistSettled
+        .filter(
+            (r): r is PromiseFulfilledResult<Awaited<ReturnType<typeof fetchOxArtistPage>>> =>
+                r.status === 'fulfilled',
+        )
+        .map((r) => r.value);
+    const {
+        albums: langArtistAlbums,
+        similarArtists: langSimilarArtists,
+        songs: langArtistTopSongs,
+    } = extractAlbumsAndSimilarArtistsFromArtistPages(resolvedLangArtistPages);
+    for (const artist of langSimilarArtists) {
+        if (artist.title) relatedLangArtistNames.push(artist.title);
+    }
+
+    const languagePool = [...languageSongs, ...nextLangSongs, ...relatedLangSongs];
+    const languageSongIds = new Set(
+        languagePool.map((song) => resolveSongVideoId(song) || song.id).filter(Boolean),
+    );
+    const languageArtistNames = new Set(
+        languagePool
+            .flatMap((song) => song.artists.map((artist) => artist.name.trim().toLowerCase()))
+            .filter(Boolean),
+    );
+    const languageAlbumIds = new Set(
+        [...perLanguageAlbums, ...langArtistAlbums]
+            .map((alb) => alb.browseId || alb.id)
+            .filter(Boolean),
+    );
+    const jumpBackInContext: JumpBackInFilterContext = {
+        allMode: false,
+        fallbackAlbums: [],
+        favorites,
+        languageAlbumIds,
+        languageArtistNames,
+        languageSongIds,
+        playlistSongs,
+    };
+
+    const jumpBackIn = resolveJumpBackInAlbumsForContext(jumpBackInContext);
+    const frequentSongs = selectFrequentListeningSongs({
+        excludedIds: hiddenIds,
+        favorites,
+        history,
+        limit: 6,
+        playbackSnapshot,
+        skippedIds: tasteProfile.skippedIds,
+    });
+    const albumsForYou = selectPersonalizedAlbums({
+        artistDiscographyAlbums: langArtistAlbums,
+        excludeAlbumIds: buildExcludedAlbumSet(jumpBackIn),
+        favoriteAlbums,
+        favorites,
+        homeAlbums: perLanguageAlbums,
+        limit: 8,
+        relatedSongs: [...nextLangSongs, ...relatedLangSongs],
+        tasteProfile,
+    });
+    const quickPicks = rankQuickPicksPersonalized({
+        artistSongs: langArtistTopSongs,
+        avoidIds: buildSongExcludeSet(frequentSongs),
+        editorialSongs: languageSongs,
+        excludedIds: hiddenIds,
+        favorites,
+        history,
+        limit: 12,
+        nextSongs: nextLangSongs,
+        playbackSnapshot,
+        playlistSongs,
+        relatedArtistNames: relatedLangArtistNames,
+        relatedSongs: relatedLangSongs,
+        tasteProfile,
+    });
+    const forgottenFavorites = selectForgottenFavorites({
+        excludeIds: buildSongExcludeSet([...frequentSongs, ...quickPicks]),
+        favorites,
+        history,
+        limit: 6,
+    });
+    const madeForYou = rankMadeForYouCollections({
+        chartPlaylists: chartsData.playlists,
+        excludeAlbumIds: buildExcludedAlbumSet(jumpBackIn, albumsForYou),
+        homeAlbums: perLanguageAlbums,
+        homePlaylists: perLanguagePlaylists,
+        limit: 12,
+        tasteProfile,
+    });
+    const artists =
+        tasteProfile.stage === 'established' && tasteProfile.topArtists.length >= 6
+            ? dedupeArtists([...tasteProfile.topArtists, ...langSimilarArtists], 12)
+            : dedupeArtists(
+                  [
+                      ...tasteProfile.topArtists,
+                      ...langSimilarArtists,
+                      ...extractArtistsFromSongs(
+                          [...quickPicks, ...relatedLangSongs, ...languageSongs],
+                          12,
+                      ),
+                  ],
+                  12,
+              );
+
+    const rawHomeState: OxHomeState = {
         albumsForYou,
         artists,
         forgottenFavorites,
@@ -969,7 +1369,28 @@ function mergeChangedHomeSections(prev: OxHomeState, next: OxHomeState): OxHomeS
         jumpBackIn,
         madeForYou,
         quickPicks,
-        stage,
+        stage: tasteProfile.stage,
+    };
+    const stabilized = applyShelfStabilityPolicy({
+        candidateState: rawHomeState,
+        forceTasteRefresh,
+        latestContainerPlayAt: visitLatestPlayAt,
+        latestQualifyingPlayAt: visitLatestQualifyingPlayAt,
+        now: Date.now(),
+        prevData,
+        prevMeta,
+        qualifyingPlays: visitQualifyingPlays,
+        skipCountTotal: visitSkipCountTotal,
+        timeOfDay,
+    });
+    const safeState = mergeNonEmptyHomeSections(prevData, stabilized.state);
+    if (!hasCoreHomeSections(safeState) && prevData && hasCoreHomeSections(prevData)) {
+        return null;
+    }
+    return {
+        jumpBackInContext,
+        meta: stabilized.meta,
+        state: safeState,
     };
 }
 
@@ -1030,40 +1451,54 @@ function resolveLatestQualifyingPlayAt(
     return latest;
 }
 
-function scheduleWriteHomeSnapshot(
-    cacheKey: string,
-    nextState: OxHomeState,
-    meta?: HomeShelfMeta,
-): void {
-    const prevWritten = lastWrittenSnapshotState.get(cacheKey);
-    if (!meta && prevWritten && areHomeStatesEquivalent(prevWritten, nextState)) {
+function scheduleNextOpenHomePrep(languagesToLoad: string[], timeOfDay: TimeOfDay): void {
+    if (typeof window === 'undefined' || isOfflineNow()) {
+        return;
+    }
+    const cacheKey = buildHomeLanguageCacheKey(languagesToLoad);
+    const locked = sessionLockedHomes.get(cacheKey);
+    if (!locked) {
         return;
     }
 
-    const existingTimer = pendingSnapshotTimers.get(cacheKey);
-    if (existingTimer !== undefined) {
-        clearTimeout(existingTimer);
+    if (pendingPrepTimer !== null) {
+        clearTimeout(pendingPrepTimer);
     }
-    const existingIdleCancel = pendingSnapshotIdleCancels.get(cacheKey);
-    if (existingIdleCancel) {
-        existingIdleCancel();
-        pendingSnapshotIdleCancels.delete(cacheKey);
-    }
+    pendingPrepTimer = setTimeout(() => {
+        pendingPrepTimer = null;
+        if (isOfflineNow()) return;
+        const currentLocked = sessionLockedHomes.get(cacheKey);
+        if (!currentLocked) return;
 
-    const timer = setTimeout(() => {
-        pendingSnapshotTimers.delete(cacheKey);
-        const cancelIdle = scheduleIdleBaselineWork(() => {
-            pendingSnapshotIdleCancels.delete(cacheKey);
-            const currentWritten = lastWrittenSnapshotState.get(cacheKey);
-            if (!meta && currentWritten && areHomeStatesEquivalent(currentWritten, nextState)) {
-                return;
-            }
-            lastWrittenSnapshotState.set(cacheKey, nextState);
-            writeHomeSnapshot(cacheKey, nextState, Date.now(), meta);
-        });
-        pendingSnapshotIdleCancels.set(cacheKey, cancelIdle);
-    }, SNAPSHOT_WRITE_DEBOUNCE_MS);
-    pendingSnapshotTimers.set(cacheKey, timer);
+        pendingPrepController?.abort();
+        const controller = new AbortController();
+        pendingPrepController = controller;
+        const prepGen = ++pendingPrepGeneration;
+
+        void fetchCompleteHomeSnapshot({
+            forceTasteRefresh: true,
+            languagesToLoad,
+            prevData: currentLocked.data,
+            prevMeta: currentLocked.meta,
+            signal: controller.signal,
+            timeOfDay,
+        })
+            .then((result) => {
+                if (!result || controller.signal.aborted || prepGen !== pendingPrepGeneration) {
+                    return;
+                }
+                // Write ONLY to the next-open slot — never mutate the visible session state.
+                writePendingHomeSnapshot(cacheKey, result.state, Date.now(), result.meta);
+            })
+            .catch(() => {
+                // Keep previous snapshot safe if background refresh fails
+            })
+            .finally(() => {
+                if (pendingPrepController === controller) {
+                    pendingPrepController = null;
+                }
+            });
+    }, NEXT_OPEN_PREP_DEBOUNCE_MS);
 }
 
 function toAlbumFromJumpBackIn(item: JumpBackInAlbum): Album {
@@ -2239,15 +2674,7 @@ export const OxHomeView = memo(() => {
 
     const initialSetup = useMemo(() => {
         const allMode = isAllLanguagesSelection(initialStored.languages);
-        const emptyContext: JumpBackInFilterContext = {
-            allMode,
-            fallbackAlbums: [],
-            favorites: [],
-            languageAlbumIds: new Set(),
-            languageArtistNames: new Set(),
-            languageSongIds: new Set(),
-            playlistSongs: [],
-        };
+        const emptyContext = createEmptyJumpBackInContext(allMode);
         if (awaitingOnboarding) {
             return {
                 baselineContext: emptyContext,
@@ -2258,55 +2685,25 @@ export const OxHomeView = memo(() => {
             };
         }
         const cacheKey = buildHomeLanguageCacheKey(initialStored.languages);
-        const memEntry = oxHomeFeedCache.get(cacheKey);
-        const persisted = memEntry ? null : readHomeSnapshotCached(cacheKey);
-        const baselineContext: JumpBackInFilterContext =
-            memEntry?.value.jumpBackInContext ?? emptyContext;
-        const snapshotData = memEntry?.value.data ?? persisted?.data ?? null;
-        const baselineKey = buildBaselineCacheKey({
-            allMode,
-            cacheKey,
-            contextUpdatedAt: memEntry?.updatedAt ?? persisted?.updatedAt ?? 0,
-            hasContextAlbums: baselineContext.fallbackAlbums.length > 0,
-            timeOfDay: timeContext.timeOfDay,
-        });
-        const cachedBaseline = localBaselineCache.get(baselineKey);
-        if (cachedBaseline) {
+        const locked = promoteSessionSnapshotOnce(cacheKey, allMode);
+        if (locked) {
             return {
-                baselineContext,
-                baselineKey,
-                hasImmediateContent: cachedBaseline.hasAnyLocalOrCachedContent,
+                baselineContext: locked.jumpBackInContext,
+                baselineKey: cacheKey,
+                hasImmediateContent: true,
                 needsIdleRecompute: false,
-                state: cachedBaseline.state,
-            };
-        }
-
-        if (snapshotData) {
-            const hasContent =
-                snapshotData.jumpBackIn.length > 0 ||
-                snapshotData.albumsForYou.length > 0 ||
-                snapshotData.frequentSongs.length > 0 ||
-                snapshotData.quickPicks.length > 0 ||
-                snapshotData.forgottenFavorites.length > 0 ||
-                snapshotData.madeForYou.length > 0 ||
-                snapshotData.artists.length > 0;
-            return {
-                baselineContext,
-                baselineKey,
-                hasImmediateContent: hasContent,
-                needsIdleRecompute: true,
-                state: snapshotData,
+                state: locked.data,
             };
         }
 
         return {
-            baselineContext,
-            baselineKey,
+            baselineContext: emptyContext,
+            baselineKey: cacheKey,
             hasImmediateContent: false,
-            needsIdleRecompute: true,
+            needsIdleRecompute: false,
             state: EMPTY_HOME_STATE,
         };
-    }, [awaitingOnboarding, initialStored.languages, timeContext.timeOfDay]);
+    }, [awaitingOnboarding, initialStored.languages]);
 
     const [selectedLanguages, setSelectedLanguages] = useState<string[]>(initialStored.languages);
     const [draftLanguages, setDraftLanguages] = useState<string[]>(initialStored.languages);
@@ -2338,46 +2735,44 @@ export const OxHomeView = memo(() => {
     const activeFeedAbortRef = useRef<AbortController | null>(null);
     const jumpBackInContextRef = useRef<JumpBackInFilterContext>(initialSetup.baselineContext);
 
-    const resolveCachedLocalBaseline = useCallback(
-        (args: {
-            allMode: boolean;
-            cacheKey: string;
-            contextUpdatedAt: number;
-            jumpBackInContext: JumpBackInFilterContext;
-            snapshotData?: null | OxHomeState;
-        }): CachedLocalBaselineEntry => {
-            const baselineKey = buildBaselineCacheKey({
-                allMode: args.allMode,
-                cacheKey: args.cacheKey,
-                contextUpdatedAt: args.contextUpdatedAt,
-                hasContextAlbums: args.jumpBackInContext.fallbackAlbums.length > 0,
-                timeOfDay: timeContext.timeOfDay,
-            });
-            const hit = localBaselineCache.get(baselineKey);
-            if (hit) {
-                return hit;
-            }
-            const computed = computeLocalHomeBaseline({
-                allMode: args.allMode,
-                jumpBackInContext: args.jumpBackInContext,
-                snapshotData: args.snapshotData,
-                timeOfDay: timeContext.timeOfDay,
-            });
-            const entry: CachedLocalBaselineEntry = {
-                hasAnyLocalOrCachedContent: computed.hasAnyLocalOrCachedContent,
-                key: baselineKey,
-                state: computed.state,
-                tasteProfile: computed.tasteProfile,
-            };
-            if (localBaselineCache.size >= MAX_LOCAL_BASELINE_CACHE) {
-                const oldest = localBaselineCache.keys().next().value;
-                if (oldest !== undefined) localBaselineCache.delete(oldest);
-            }
-            localBaselineCache.set(baselineKey, entry);
-            return entry;
-        },
-        [timeContext.timeOfDay],
-    );
+    const syncLiveJumpBackIn = useCallback(() => {
+        const cacheKey = buildHomeLanguageCacheKey(selectedLanguagesRef.current);
+        const locked = sessionLockedHomes.get(cacheKey);
+        if (!locked) return;
+
+        const signals = readHomeTasteSignals();
+        const context: JumpBackInFilterContext = {
+            ...locked.jumpBackInContext,
+            fallbackAlbums: [],
+            favorites: signals.favorites,
+            playlistSongs: signals.playlistSongs,
+        };
+        const refreshedJumpBackIn = resolveJumpBackInAlbumsForContext(context);
+        if (areJumpBackInListsEquivalent(locked.data.jumpBackIn, refreshedJumpBackIn)) {
+            return;
+        }
+        const nextData: OxHomeState = {
+            ...locked.data,
+            jumpBackIn: refreshedJumpBackIn,
+        };
+        const nextMeta: HomeShelfMeta | undefined = locked.meta
+            ? { ...locked.meta, jumpBackInAt: Date.now() }
+            : undefined;
+        const nextEntry: CachedOxHomeEntry = {
+            data: nextData,
+            jumpBackInContext: context,
+            meta: nextMeta,
+        };
+        sessionLockedHomes.set(cacheKey, nextEntry);
+        oxHomeFeedCache.set(cacheKey, nextEntry);
+        jumpBackInContextRef.current = context;
+        writeHomeSnapshot(cacheKey, nextData, Date.now(), nextMeta);
+        setHomeState((prev) =>
+            areJumpBackInListsEquivalent(prev.jumpBackIn, refreshedJumpBackIn)
+                ? prev
+                : { ...prev, jumpBackIn: refreshedJumpBackIn },
+        );
+    }, []);
 
     const loadHomeFeed = useCallback(
         async (languagesToLoad: string[]) => {
@@ -2389,949 +2784,113 @@ export const OxHomeView = memo(() => {
 
             const cacheKey = buildHomeLanguageCacheKey(languagesToLoad);
             const allMode = isAllLanguagesSelection(languagesToLoad);
-            const memEntry = oxHomeFeedCache.get(cacheKey);
-            const persisted = !memEntry ? readHomeSnapshotCached(cacheKey) : null;
-            if (persisted?.data && !lastWrittenSnapshotState.has(cacheKey)) {
-                lastWrittenSnapshotState.set(cacheKey, persisted.data);
-            }
+            activeHomeLanguages = languagesToLoad;
+            activeHomeCacheKey = cacheKey;
 
-            const activeContext: JumpBackInFilterContext = memEntry?.value.jumpBackInContext ?? {
-                allMode,
-                fallbackAlbums: [],
-                favorites: [],
-                languageAlbumIds: new Set(),
-                languageArtistNames: new Set(),
-                languageSongIds: new Set(),
-                playlistSongs: [],
-            };
-            jumpBackInContextRef.current = activeContext;
-
-            const stage0Key = buildBaselineCacheKey({
-                allMode,
-                cacheKey,
-                contextUpdatedAt: memEntry?.updatedAt ?? persisted?.updatedAt ?? 0,
-                hasContextAlbums: activeContext.fallbackAlbums.length > 0,
-                timeOfDay: timeContext.timeOfDay,
-            });
-            const cachedStage0 = localBaselineCache.get(stage0Key);
-
-            const prevData = memEntry?.value.data ?? persisted?.data ?? null;
-            const prevMeta = memEntry?.value.meta ?? persisted?.meta;
-            const visitNow = Date.now();
-            const visitSignals = readHomeTasteSignals();
-            const visitQualifyingPlays = countQualifyingPlays(visitSignals.history);
-            const visitLatestQualifyingPlayAt = resolveLatestQualifyingPlayAt(
-                visitSignals.albumHistory,
-                visitSignals.history,
-            );
-            const visitLatestPlayAt = Math.max(latestHistoryDirtyAt, visitLatestQualifyingPlayAt);
-            const visitPlaybackSnapshot = getPlaybackHistorySnapshot({
-                externalHistory: visitSignals.history,
-            });
-            const visitSkipCountTotal = countTotalSkips(visitPlaybackSnapshot);
-            const visitTotalSignals =
-                visitSignals.history.length +
-                visitSignals.favorites.length +
-                visitSignals.playlistSongs.length +
-                visitSignals.albumHistory.length;
-            const visitStage: ListenerStage =
-                visitSignals.history.length >= 6 || visitTotalSignals >= 10
-                    ? 'established'
-                    : visitTotalSignals > 0
-                      ? 'warming'
-                      : 'new';
-            const needsTasteRefresh = shouldForceTasteRefresh({
-                latestQualifyingPlayAt: visitLatestQualifyingPlayAt,
-                latestTasteDirtyAt,
-                prevMeta,
-                prevStage: prevData?.stage,
-                skipCountTotal: visitSkipCountTotal,
-                visitStage,
-            });
-
-            const hasCompleteFreshSnapshot =
-                Boolean(prevData && prevMeta) &&
-                !needsTasteRefresh &&
-                Boolean(prevData?.madeForYou.length) &&
-                Boolean(prevData?.artists.length) &&
-                !shouldRefreshHomeShelf({
-                    hasItems: Boolean(prevData?.albumsForYou.length),
-                    meta: prevMeta,
-                    now: visitNow,
-                    qualifyingPlays: visitQualifyingPlays,
-                    shelf: 'albumsForYou',
-                    timeOfDay: timeContext.timeOfDay,
-                }) &&
-                !shouldRefreshHomeShelf({
-                    hasItems: Boolean(prevData?.quickPicks.length),
-                    meta: prevMeta,
-                    now: visitNow,
-                    qualifyingPlays: visitQualifyingPlays,
-                    shelf: 'quickPicks',
-                    timeOfDay: timeContext.timeOfDay,
-                }) &&
-                !shouldRefreshHomeShelf({
-                    hasItems: Boolean(prevData?.frequentSongs.length),
-                    meta: prevMeta,
-                    now: visitNow,
-                    qualifyingPlays: visitQualifyingPlays,
-                    shelf: 'frequentSongs',
-                    timeOfDay: timeContext.timeOfDay,
-                });
-
-            if (hasCompleteFreshSnapshot && prevData && prevMeta) {
-                const cachedHasSuggested = prevData.jumpBackIn.some(
-                    (entry) => entry.sourceContext === 'suggested',
-                );
-                const needsJumpRefresh =
-                    cachedHasSuggested ||
-                    shouldRefreshHomeShelf({
-                        hasItems: Boolean(prevData.jumpBackIn.length),
-                        latestContainerPlayAt: visitLatestPlayAt,
-                        meta: prevMeta,
-                        now: visitNow,
-                        qualifyingPlays: visitQualifyingPlays,
-                        shelf: 'jumpBackIn',
-                        timeOfDay: timeContext.timeOfDay,
-                    });
+            const locked = promoteSessionSnapshotOnce(cacheKey, allMode);
+            if (locked) {
+                const signals = readHomeTasteSignals();
                 const hydratedContext: JumpBackInFilterContext = {
-                    ...activeContext,
+                    ...locked.jumpBackInContext,
                     fallbackAlbums: [],
-                    favorites: visitSignals.favorites,
-                    playlistSongs: visitSignals.playlistSongs,
+                    favorites: signals.favorites,
+                    playlistSongs: signals.playlistSongs,
                 };
-                const refreshedJumpBackIn = needsJumpRefresh
-                    ? resolveJumpBackInAlbumsForContext(hydratedContext)
-                    : prevData.jumpBackIn;
-                const nextJumpExcluded = buildExcludedAlbumSet(refreshedJumpBackIn);
-                const filteredPrevAlbums = filterOutExcludedAlbums(
-                    prevData.albumsForYou,
-                    nextJumpExcluded,
+                const refreshedJumpBackIn = resolveJumpBackInAlbumsForContext(hydratedContext);
+                const jumpChanged = !areJumpBackInListsEquivalent(
+                    locked.data.jumpBackIn,
+                    refreshedJumpBackIn,
                 );
-                const hadOverlap = filteredPrevAlbums.length !== prevData.albumsForYou.length;
-                if (hadOverlap && filteredPrevAlbums.length < 6) {
-                    // Fall through to full fetch so Albums for you refills with non-duplicate picks.
-                } else {
-                    const nextData =
-                        needsJumpRefresh || hadOverlap
-                            ? {
-                                  ...prevData,
-                                  albumsForYou: filteredPrevAlbums,
-                                  jumpBackIn: refreshedJumpBackIn,
-                              }
-                            : prevData;
-                    const nextMeta: HomeShelfMeta = needsJumpRefresh
-                        ? { ...prevMeta, jumpBackInAt: Math.max(visitNow, visitLatestPlayAt) }
-                        : prevMeta;
-                    setHomeState((prev) =>
-                        areHomeStatesEquivalent(prev, nextData) ? prev : nextData,
-                    );
-                    setIsLoading((prev) => (prev ? false : prev));
-                    if (needsJumpRefresh || hadOverlap) {
-                        oxHomeFeedCache.set(cacheKey, {
-                            data: nextData,
-                            jumpBackInContext: activeContext,
-                            meta: nextMeta,
-                        });
-                        scheduleWriteHomeSnapshot(cacheKey, nextData, nextMeta);
-                    }
-                    return;
+                const nextData = jumpChanged
+                    ? { ...locked.data, jumpBackIn: refreshedJumpBackIn }
+                    : locked.data;
+                const nextMeta =
+                    jumpChanged && locked.meta
+                        ? { ...locked.meta, jumpBackInAt: Date.now() }
+                        : locked.meta;
+                if (jumpChanged) {
+                    const updatedEntry: CachedOxHomeEntry = {
+                        data: nextData,
+                        jumpBackInContext: hydratedContext,
+                        meta: nextMeta,
+                    };
+                    sessionLockedHomes.set(cacheKey, updatedEntry);
+                    oxHomeFeedCache.set(cacheKey, updatedEntry);
+                    writeHomeSnapshot(cacheKey, nextData, Date.now(), nextMeta);
                 }
-            }
-
-            if (cachedStage0) {
-                setHomeState((prev) =>
-                    areHomeStatesEquivalent(prev, cachedStage0.state) ? prev : cachedStage0.state,
-                );
-                setIsLoading((prev) =>
-                    prev === !cachedStage0.hasAnyLocalOrCachedContent
-                        ? prev
-                        : !cachedStage0.hasAnyLocalOrCachedContent,
-                );
-            } else if (prevData) {
-                setHomeState((prev) => (areHomeStatesEquivalent(prev, prevData) ? prev : prevData));
+                jumpBackInContextRef.current = hydratedContext;
+                setHomeState((prev) => (areHomeStatesEquivalent(prev, nextData) ? prev : nextData));
                 setIsLoading((prev) => (prev ? false : prev));
-            }
 
-            const stage0 = cachedStage0
-                ? cachedStage0
-                : await new Promise<CachedLocalBaselineEntry>((resolve) => {
-                      scheduleIdleBaselineWork(() => {
-                          if (signal.aborted || generation !== loadGenerationRef.current) {
-                              resolve({
-                                  hasAnyLocalOrCachedContent: false,
-                                  key: stage0Key,
-                                  state: EMPTY_HOME_STATE,
-                                  tasteProfile: buildUserTasteProfile({
-                                      albumHistory: [],
-                                      excludedIds: EMPTY_EXCLUDED_IDS,
-                                      favoriteAlbums: [],
-                                      favoriteArtists: [],
-                                      favorites: [],
-                                      history: [],
-                                      playlistSongs: [],
-                                      timeOfDay: timeContext.timeOfDay,
-                                  }),
-                              });
-                              return;
-                          }
-                          const computed = resolveCachedLocalBaseline({
-                              allMode,
-                              cacheKey,
-                              contextUpdatedAt: memEntry?.updatedAt ?? persisted?.updatedAt ?? 0,
-                              jumpBackInContext: activeContext,
-                              snapshotData: memEntry?.value.data ?? persisted?.data ?? null,
-                          });
-                          startTransition(() => {
-                              setHomeState((prev) =>
-                                  areHomeStatesEquivalent(prev, computed.state)
-                                      ? prev
-                                      : computed.state,
-                              );
-                              setIsLoading((prev) =>
-                                  prev === !computed.hasAnyLocalOrCachedContent
-                                      ? prev
-                                      : !computed.hasAnyLocalOrCachedContent,
-                              );
-                          });
-                          resolve(computed);
-                      });
-                  });
-
-            if (signal.aborted || generation !== loadGenerationRef.current) {
+                // Check silently if unprocessed listens/skips/likes should be prepared for the next app open.
+                const visitPlaybackSnapshot = getPlaybackHistorySnapshot({
+                    externalHistory: signals.history,
+                });
+                const visitTotalSignals =
+                    signals.history.length +
+                    signals.favorites.length +
+                    signals.playlistSongs.length +
+                    signals.albumHistory.length;
+                const visitStage: ListenerStage =
+                    signals.history.length >= 6 || visitTotalSignals >= 10
+                        ? 'established'
+                        : visitTotalSignals > 0
+                          ? 'warming'
+                          : 'new';
+                const needsNextOpenPrep = shouldForceTasteRefresh({
+                    latestQualifyingPlayAt: resolveLatestQualifyingPlayAt(
+                        signals.albumHistory,
+                        signals.history,
+                    ),
+                    latestTasteDirtyAt,
+                    prevMeta: nextMeta,
+                    prevStage: nextData.stage,
+                    skipCountTotal: countTotalSkips(visitPlaybackSnapshot),
+                    visitStage,
+                });
+                if (needsNextOpenPrep) {
+                    scheduleNextOpenHomePrep(languagesToLoad, timeContext.timeOfDay);
+                }
                 return;
             }
 
+            // First-ever load (no complete active or pending snapshot): fetch full Home once, then lock.
+            const prevPersisted = readHomeSnapshotCached(cacheKey);
+            setIsLoading(true);
             try {
-                const { albumHistory, favoriteAlbums, favorites, history, playlistSongs } =
-                    visitSignals;
-                const hiddenIds = EMPTY_EXCLUDED_IDS;
-                const playbackSnapshot = getPlaybackHistorySnapshot({ externalHistory: history });
-                const tasteProfile = stage0.tasteProfile;
-
-                // Kick off Stage 2 (editorial discovery) immediately in parallel alongside Stage 1
-                const explorePromise = fetchOxExplorePage({ signal }).catch(() => null);
-                const chartsPromise = fetchOxChartsPage({ signal }).catch(() => null);
-                const homePromise = allMode
-                    ? fetchOxHomePage({ signal }).catch(() => null)
-                    : Promise.resolve(null);
-
-                if (allMode) {
-                    // Stage 1: Listener-seeded Automix (/next), related pools & artist top songs
-                    const seedIds = tasteProfile.diverseSeeds
-                        .map((s) => resolveSongVideoId(s) || s.id)
-                        .filter(Boolean);
-                    const artistIds = resolveArtistFetchTargets(tasteProfile, 3);
-
-                    const nextPromise = Promise.allSettled(
-                        seedIds.slice(0, 2).map((id) => fetchOxNextRadio({ signal, videoId: id })),
-                    );
-                    const relatedPromise = Promise.allSettled(
-                        seedIds.map((id) => fetchOxRelatedPage(id, signal)),
-                    );
-                    const artistPagesPromise = Promise.allSettled(
-                        artistIds.map((id) => fetchOxArtistPage(id)),
-                    );
-
-                    const [nextSettled, relatedSettled, artistSettled] = await Promise.all([
-                        nextPromise,
-                        relatedPromise,
-                        artistPagesPromise,
-                    ]);
-                    if (signal.aborted || generation !== loadGenerationRef.current) return;
-
-                    const stage1NextSongs: Song[] = [];
-                    for (const res of nextSettled) {
-                        if (res.status === 'fulfilled' && res.value?.items?.length) {
-                            stage1NextSongs.push(...res.value.items);
-                        }
-                    }
-
-                    const stage1RelatedSongs: Song[] = [];
-                    const stage1RelatedArtistNames: string[] = [];
-                    for (const res of relatedSettled) {
-                        if (res.status === 'fulfilled' && res.value?.sections?.length) {
-                            const extractedRel = extractSectionsFromHomeResponse(
-                                res.value.sections,
-                            );
-                            stage1RelatedSongs.push(...extractedRel.songs);
-                            for (const artist of extractedRel.artists) {
-                                if (artist.title) stage1RelatedArtistNames.push(artist.title);
-                            }
-                        }
-                    }
-
-                    const resolvedArtistPages = artistSettled
-                        .filter(
-                            (
-                                r,
-                            ): r is PromiseFulfilledResult<
-                                Awaited<ReturnType<typeof fetchOxArtistPage>>
-                            > => r.status === 'fulfilled',
-                        )
-                        .map((r) => r.value);
-                    const {
-                        albums: artistAlbums,
-                        similarArtists,
-                        songs: artistTopSongs,
-                    } = extractAlbumsAndSimilarArtistsFromArtistPages(resolvedArtistPages);
-
-                    for (const artist of similarArtists) {
-                        if (artist.title) stage1RelatedArtistNames.push(artist.title);
-                    }
-
-                    const stage1JumpBackIn = selectJumpBackInAlbums({
-                        albumHistory,
-                        favoriteSongs: favorites,
-                        history,
-                        limit: 8,
-                        playlistSongs,
-                    });
-
-                    const stage1Frequent = selectFrequentListeningSongs({
-                        excludedIds: hiddenIds,
-                        favorites,
-                        history,
-                        limit: 6,
-                        playbackSnapshot,
-                        skippedIds: tasteProfile.skippedIds,
-                    });
-
-                    const stage1Albums = selectPersonalizedAlbums({
-                        artistDiscographyAlbums: artistAlbums,
-                        excludeAlbumIds: buildExcludedAlbumSet(stage1JumpBackIn),
-                        favoriteAlbums,
-                        favorites,
-                        homeAlbums: stage0.state.albumsForYou.map((a) => a.data),
-                        limit: 8,
-                        relatedSongs: [...stage1NextSongs, ...stage1RelatedSongs],
-                        tasteProfile,
-                    });
-
-                    const stage1QuickPicks = rankQuickPicksPersonalized({
-                        artistSongs: artistTopSongs,
-                        avoidIds: buildSongExcludeSet(stage1Frequent),
-                        editorialSongs: stage0.state.quickPicks,
-                        excludedIds: hiddenIds,
-                        favorites,
-                        history,
-                        limit: 12,
-                        nextSongs: stage1NextSongs,
-                        playbackSnapshot,
-                        playlistSongs,
-                        relatedArtistNames: stage1RelatedArtistNames,
-                        relatedSongs: stage1RelatedSongs,
-                        tasteProfile,
-                    });
-
-                    const stage1Forgotten = selectForgottenFavorites({
-                        excludeIds: buildSongExcludeSet([...stage1Frequent, ...stage1QuickPicks]),
-                        favorites,
-                        history,
-                        limit: 6,
-                    });
-
-                    if (
-                        stage1NextSongs.length > 0 ||
-                        stage1RelatedSongs.length > 0 ||
-                        artistTopSongs.length > 0 ||
-                        artistAlbums.length > 0 ||
-                        stage0.hasAnyLocalOrCachedContent
-                    ) {
-                        const nextStage1Artists =
-                            tasteProfile.topArtists.length > 0
-                                ? dedupeArtists([...tasteProfile.topArtists, ...similarArtists], 12)
-                                : null;
-                        startTransition(() => {
-                            setHomeState((prev) =>
-                                mergeChangedHomeSections(prev, {
-                                    albumsForYou:
-                                        !needsTasteRefresh &&
-                                        prevData?.albumsForYou.length &&
-                                        !shouldRefreshHomeShelf({
-                                            hasItems: true,
-                                            meta: prevMeta,
-                                            now: visitNow,
-                                            qualifyingPlays: visitQualifyingPlays,
-                                            shelf: 'albumsForYou',
-                                            timeOfDay: timeContext.timeOfDay,
-                                        })
-                                            ? prevData.albumsForYou
-                                            : stage1Albums.length > 0
-                                              ? stage1Albums
-                                              : prev.albumsForYou,
-                                    artists: nextStage1Artists ?? prev.artists,
-                                    forgottenFavorites: stage1Forgotten,
-                                    frequentSongs:
-                                        !needsTasteRefresh &&
-                                        prevData?.frequentSongs.length &&
-                                        !shouldRefreshHomeShelf({
-                                            hasItems: true,
-                                            meta: prevMeta,
-                                            now: visitNow,
-                                            qualifyingPlays: visitQualifyingPlays,
-                                            shelf: 'frequentSongs',
-                                            timeOfDay: timeContext.timeOfDay,
-                                        })
-                                            ? prevData.frequentSongs
-                                            : stage1Frequent,
-                                    jumpBackIn:
-                                        !needsTasteRefresh &&
-                                        prevData?.jumpBackIn.length &&
-                                        !shouldRefreshHomeShelf({
-                                            hasItems: true,
-                                            latestContainerPlayAt: visitLatestPlayAt,
-                                            meta: prevMeta,
-                                            now: visitNow,
-                                            qualifyingPlays: visitQualifyingPlays,
-                                            shelf: 'jumpBackIn',
-                                            timeOfDay: timeContext.timeOfDay,
-                                        })
-                                            ? prevData.jumpBackIn
-                                            : stage1JumpBackIn,
-                                    madeForYou: prev.madeForYou,
-                                    quickPicks:
-                                        !needsTasteRefresh &&
-                                        prevData?.quickPicks.length &&
-                                        !shouldRefreshHomeShelf({
-                                            hasItems: true,
-                                            meta: prevMeta,
-                                            now: visitNow,
-                                            qualifyingPlays: visitQualifyingPlays,
-                                            shelf: 'quickPicks',
-                                            timeOfDay: timeContext.timeOfDay,
-                                        })
-                                            ? prevData.quickPicks
-                                            : stage1QuickPicks.length > 0
-                                              ? stage1QuickPicks
-                                              : prev.quickPicks,
-                                    stage: prev.stage,
-                                }),
-                            );
-                            if (stage1Albums.length > 0 || stage1QuickPicks.length > 0) {
-                                setIsLoading((prev) => (prev ? false : prev));
-                            }
-                        });
-                    }
-
-                    // Stage 2: Background discovery (Home, Explore, Charts) + final re-rank
-                    const [exploreRes, chartsRes, homeRes] = await Promise.all([
-                        explorePromise,
-                        chartsPromise,
-                        homePromise,
-                    ]);
-                    if (signal.aborted || generation !== loadGenerationRef.current) return;
-
-                    let allHomeSections = homeRes?.sections || [];
-                    if (allHomeSections.length < 4 && homeRes?.continuation) {
-                        const cont = await fetchOxHomePage({
-                            continuation: homeRes.continuation,
-                            signal,
-                        }).catch(() => null);
-                        if (signal.aborted || generation !== loadGenerationRef.current) return;
-                        if (cont?.sections?.length) {
-                            allHomeSections = [...allHomeSections, ...cont.sections];
-                        }
-                    }
-
-                    const chartsData = extractChartsData(
-                        chartsRes?.sections || [],
-                        languagesToLoad,
-                        true,
-                    );
-                    const extracted = extractSectionsFromHomeResponse(allHomeSections);
-                    const editorialSongs = dedupeSongs(extracted.songs, hiddenIds);
-                    const newReleaseAlbums = exploreRes?.newReleaseAlbums || [];
-
-                    jumpBackInContextRef.current = {
-                        allMode: true,
-                        fallbackAlbums: [],
-                        favorites,
-                        languageAlbumIds: new Set(),
-                        languageArtistNames: new Set(),
-                        languageSongIds: new Set(),
-                        playlistSongs,
-                    };
-
-                    const jumpBackIn = selectJumpBackInAlbums({
-                        albumHistory,
-                        favoriteSongs: favorites,
-                        history,
-                        limit: 8,
-                        playlistSongs,
-                    });
-
-                    const frequentSongs = selectFrequentListeningSongs({
-                        excludedIds: hiddenIds,
-                        favorites,
-                        history,
-                        limit: 6,
-                        playbackSnapshot,
-                        skippedIds: tasteProfile.skippedIds,
-                    });
-
-                    const albumsForYou = selectPersonalizedAlbums({
-                        artistDiscographyAlbums: artistAlbums,
-                        excludeAlbumIds: buildExcludedAlbumSet(jumpBackIn),
-                        favoriteAlbums,
-                        favorites,
-                        homeAlbums: extracted.albums,
-                        limit: 8,
-                        newReleaseAlbums,
-                        relatedSongs: [...stage1NextSongs, ...stage1RelatedSongs],
-                        tasteProfile,
-                    });
-
-                    const quickPicks = rankQuickPicksPersonalized({
-                        artistSongs: artistTopSongs,
-                        avoidIds: buildSongExcludeSet(frequentSongs),
-                        editorialSongs,
-                        excludedIds: hiddenIds,
-                        favorites,
-                        history,
-                        limit: 12,
-                        nextSongs: stage1NextSongs,
-                        playbackSnapshot,
-                        playlistSongs,
-                        relatedArtistNames: stage1RelatedArtistNames,
-                        relatedSongs: stage1RelatedSongs,
-                        tasteProfile,
-                    });
-
-                    const forgottenFavorites = selectForgottenFavorites({
-                        excludeIds: buildSongExcludeSet([...frequentSongs, ...quickPicks]),
-                        favorites,
-                        history,
-                        limit: 6,
-                    });
-
-                    const madeForYou = rankMadeForYouCollections({
-                        chartPlaylists: chartsData.playlists,
-                        excludeAlbumIds: buildExcludedAlbumSet(jumpBackIn, albumsForYou),
-                        homeAlbums: extracted.albums,
-                        homePlaylists: extracted.playlists,
-                        limit: 12,
-                        tasteProfile,
-                    });
-
-                    const discoveryArtists = extractArtistsFromSongs(
-                        [...stage1NextSongs, ...stage1RelatedSongs, ...quickPicks],
-                        12,
-                    );
-                    const artists =
-                        tasteProfile.stage === 'established' && tasteProfile.topArtists.length >= 6
-                            ? dedupeArtists([...tasteProfile.topArtists, ...similarArtists], 12)
-                            : dedupeArtists(
-                                  [
-                                      ...tasteProfile.topArtists,
-                                      ...similarArtists,
-                                      ...discoveryArtists,
-                                      ...extracted.artists,
-                                      ...chartsData.artists,
-                                  ],
-                                  12,
-                              );
-
-                    const rawHomeState: OxHomeState = {
-                        albumsForYou,
-                        artists,
-                        forgottenFavorites,
-                        frequentSongs,
-                        jumpBackIn,
-                        madeForYou,
-                        quickPicks,
-                        stage: tasteProfile.stage,
-                    };
-                    const stabilized = applyShelfStabilityPolicy({
-                        candidateState: rawHomeState,
-                        forceTasteRefresh: needsTasteRefresh,
-                        latestContainerPlayAt: visitLatestPlayAt,
-                        latestQualifyingPlayAt: visitLatestQualifyingPlayAt,
-                        now: Date.now(),
-                        prevData,
-                        prevMeta,
-                        qualifyingPlays: visitQualifyingPlays,
-                        skipCountTotal: visitSkipCountTotal,
-                        timeOfDay: timeContext.timeOfDay,
-                    });
-
-                    oxHomeFeedCache.set(cacheKey, {
-                        data: stabilized.state,
-                        jumpBackInContext: jumpBackInContextRef.current,
-                        meta: stabilized.meta,
-                    });
-                    scheduleWriteHomeSnapshot(cacheKey, stabilized.state, stabilized.meta);
-                    startTransition(() => {
-                        setHomeState((prev) => mergeChangedHomeSections(prev, stabilized.state));
-                    });
-                    return;
-                }
-
-                // Specific language(s) branch: fetch language mood & genre feeds, charts, and popular songs concurrently
-                const popularQueries = resolvePopularQueriesForLanguages(languagesToLoad);
-                const isNewListener = tasteProfile.stage === 'new';
-                const popularSongsPromise = isNewListener
-                    ? Promise.all(
-                          popularQueries.map((entry) =>
-                              fetchOxPopularSongsForQuery({
-                                  query: entry.query,
-                                  signal,
-                              }).catch(() => [] as Song[]),
-                          ),
-                      )
-                    : Promise.resolve(null);
-                const [exploreRes, chartsRes, initialPopularLists] = await Promise.all([
-                    explorePromise,
-                    chartsPromise,
-                    popularSongsPromise,
-                ]);
-                if (signal.aborted || generation !== loadGenerationRef.current) return;
-
-                const chartsData = extractChartsData(
-                    chartsRes?.sections || [],
+                const result = await fetchCompleteHomeSnapshot({
+                    forceTasteRefresh: true,
                     languagesToLoad,
-                    false,
-                );
-                const moodItems: OxMoodGenreItem[] = (exploreRes?.moodAndGenres || []).flatMap(
-                    (category) => category.items || [],
-                );
-                const targets = resolveExploreTargetsForLanguages(languagesToLoad, moodItems);
-
-                const browseResponses = await Promise.all(
-                    targets.map((target) =>
-                        fetchOxBrowsePage({
-                            browseId: target.browseId,
-                            params: target.params,
-                            signal,
-                        }).catch(() => null),
-                    ),
-                );
-                if (signal.aborted || generation !== loadGenerationRef.current) return;
-
-                const perLanguageSongs: Song[][] = [];
-                const perLanguageAlbums: OxAlbumItem[] = [];
-                const perLanguagePlaylists: OxPlaylistItem[] = [];
-
-                for (const response of browseResponses) {
-                    if (!response?.sections?.length) continue;
-                    const parsed = extractSectionsFromHomeResponse(response.sections);
-                    if (parsed.songs.length > 0) perLanguageSongs.push(parsed.songs);
-                    if (parsed.albums.length > 0) perLanguageAlbums.push(...parsed.albums);
-                    if (parsed.playlists.length > 0) perLanguagePlaylists.push(...parsed.playlists);
-                }
-
-                // For new users, serve strictly that language's popular songs (no /next or /related drift).
-                if (isNewListener) {
-                    const popularLists = (initialPopularLists || []).filter(
-                        (list) => list.length > 0,
-                    );
-                    const popularSongs = interleaveLists(popularLists);
-                    const browseSongs = interleaveLists(perLanguageSongs);
-                    const hasCompletePopular =
-                        popularLists.length >= popularQueries.length && popularSongs.length >= 12;
-                    const preferPopularOnly =
-                        hasCompletePopular && languagesToLoad.includes('english');
-                    const strictLanguageSongs = dedupeSongs(
-                        popularSongs.length > 0
-                            ? preferPopularOnly
-                                ? popularSongs
-                                : [...popularSongs, ...browseSongs]
-                            : browseSongs,
-                        hiddenIds,
-                    );
-                    const starterAlbums = selectPersonalizedAlbums({
-                        artistDiscographyAlbums: [],
-                        excludeAlbumIds: new Set(),
-                        favoriteAlbums: [],
-                        favorites: [],
-                        homeAlbums: perLanguageAlbums,
-                        limit: 8,
-                        relatedSongs: [],
-                        tasteProfile,
-                    });
-                    const starterMadeForYou = rankMadeForYouCollections({
-                        chartPlaylists: chartsData.playlists,
-                        excludeAlbumIds: buildExcludedAlbumSet([], starterAlbums),
-                        homeAlbums: perLanguageAlbums,
-                        homePlaylists: perLanguagePlaylists,
-                        limit: 12,
-                        tasteProfile,
-                    });
-                    const starterArtistSource =
-                        hasCompletePopular || popularSongs.length >= 6
-                            ? dedupeSongs(popularSongs, hiddenIds)
-                            : strictLanguageSongs;
-                    const starterArtists = dedupeArtists(
-                        extractArtistsFromSongs(starterArtistSource, 12),
-                        12,
-                    );
-                    const starterQuickPicks = strictLanguageSongs.slice(0, 12);
-                    const starterState: OxHomeState = {
-                        albumsForYou: starterAlbums,
-                        artists: starterArtists,
-                        forgottenFavorites: [],
-                        frequentSongs: [],
-                        jumpBackIn: [],
-                        madeForYou: starterMadeForYou,
-                        quickPicks: starterQuickPicks,
-                        stage: 'new',
-                    };
-                    const starterMeta: HomeShelfMeta = {
-                        ...createDefaultHomeShelfMeta(Date.now(), timeContext.timeOfDay),
-                        lastTastePlayAt: 0,
-                        skipCountTotal: visitSkipCountTotal,
-                    };
-                    jumpBackInContextRef.current = {
-                        allMode: false,
-                        fallbackAlbums: [],
-                        favorites: [],
-                        languageAlbumIds: new Set(
-                            perLanguageAlbums.map((alb) => alb.browseId || alb.id).filter(Boolean),
-                        ),
-                        languageArtistNames: new Set(
-                            strictLanguageSongs
-                                .flatMap((song) =>
-                                    song.artists.map((artist) => artist.name.trim().toLowerCase()),
-                                )
-                                .filter(Boolean),
-                        ),
-                        languageSongIds: new Set(
-                            strictLanguageSongs
-                                .map((song) => resolveSongVideoId(song) || song.id)
-                                .filter(Boolean),
-                        ),
-                        playlistSongs: [],
-                    };
-                    oxHomeFeedCache.set(cacheKey, {
-                        data: starterState,
-                        jumpBackInContext: jumpBackInContextRef.current,
-                        meta: starterMeta,
-                    });
-                    scheduleWriteHomeSnapshot(cacheKey, starterState, starterMeta);
-                    startTransition(() => {
-                        setHomeState((prev) => mergeChangedHomeSections(prev, starterState));
-                        setIsLoading((prev) => (prev ? false : prev));
-                    });
-                    return;
-                }
-
-                // Fallback to popular song search if Explore doesn't list this language in the user's region.
-                if (perLanguageSongs.length === 0 && popularQueries.length > 0) {
-                    const fallbackPopular = await Promise.all(
-                        popularQueries.map((entry) =>
-                            fetchOxPopularSongsForQuery({
-                                query: entry.query,
-                                signal,
-                            }).catch(() => [] as Song[]),
-                        ),
-                    );
-                    if (signal.aborted || generation !== loadGenerationRef.current) return;
-                    for (const list of fallbackPopular) {
-                        if (list.length > 0) perLanguageSongs.push(list);
-                    }
-                }
-
-                const languageSongs = dedupeSongs(interleaveLists(perLanguageSongs), hiddenIds);
-                // Once a listener has real history/likes, follow their actual taste first while
-                // keeping the chosen language's popular/browse catalog as discovery backfill.
-                const personalSeedIds = [
-                    ...tasteProfile.diverseSeeds,
-                    ...favorites,
-                    ...history.map((e) => e.song),
-                ]
-                    .map((s) => resolveSongVideoId(s) || s.id)
-                    .filter((id, idx, arr) => Boolean(id) && arr.indexOf(id) === idx)
-                    .slice(0, 3);
-                const topLangSeeds =
-                    personalSeedIds.length > 0
-                        ? personalSeedIds
-                        : languageSongs
-                              .slice(0, 2)
-                              .map((s) => resolveSongVideoId(s) || s.id)
-                              .filter(Boolean);
-                const personalArtistTargets = resolveArtistFetchTargets(tasteProfile, 3);
-                const fallbackLangArtistTargets = extractArtistsFromSongs(languageSongs, 2)
-                    .map((artist) => artist.id?.trim() || artist.title?.trim())
-                    .filter((id): id is string => Boolean(id));
-                const langArtistTargets =
-                    personalArtistTargets.length > 0
-                        ? personalArtistTargets
-                        : fallbackLangArtistTargets;
-
-                const [nextLangSettled, relatedResults, langArtistSettled] = await Promise.all([
-                    Promise.allSettled(
-                        topLangSeeds
-                            .slice(0, 2)
-                            .map((id) => fetchOxNextRadio({ signal, videoId: id })),
-                    ),
-                    Promise.allSettled(topLangSeeds.map((id) => fetchOxRelatedPage(id, signal))),
-                    Promise.allSettled(langArtistTargets.map((id) => fetchOxArtistPage(id))),
-                ]);
-                if (signal.aborted || generation !== loadGenerationRef.current) return;
-
-                const nextLangSongs: Song[] = [];
-                for (const res of nextLangSettled) {
-                    if (res.status === 'fulfilled' && res.value?.items?.length) {
-                        nextLangSongs.push(...res.value.items);
-                    }
-                }
-
-                const relatedLangSongsRaw: Song[] = [];
-                const relatedLangArtistNames: string[] = [];
-                for (const res of relatedResults) {
-                    if (res.status === 'fulfilled' && res.value?.sections?.length) {
-                        const extractedRel = extractSectionsFromHomeResponse(res.value.sections);
-                        relatedLangSongsRaw.push(...extractedRel.songs);
-                        for (const artist of extractedRel.artists) {
-                            if (artist.title) relatedLangArtistNames.push(artist.title);
-                        }
-                    }
-                }
-                const relatedLangSongs = dedupeSongs(relatedLangSongsRaw, hiddenIds);
-
-                const resolvedLangArtistPages = langArtistSettled
-                    .filter(
-                        (
-                            r,
-                        ): r is PromiseFulfilledResult<
-                            Awaited<ReturnType<typeof fetchOxArtistPage>>
-                        > => r.status === 'fulfilled',
-                    )
-                    .map((r) => r.value);
-                const {
-                    albums: langArtistAlbums,
-                    similarArtists: langSimilarArtists,
-                    songs: langArtistTopSongs,
-                } = extractAlbumsAndSimilarArtistsFromArtistPages(resolvedLangArtistPages);
-                for (const artist of langSimilarArtists) {
-                    if (artist.title) relatedLangArtistNames.push(artist.title);
-                }
-
-                const languagePool = [...languageSongs, ...nextLangSongs, ...relatedLangSongs];
-                const languageSongIds = new Set(
-                    languagePool.map((song) => resolveSongVideoId(song) || song.id).filter(Boolean),
-                );
-                const languageArtistNames = new Set(
-                    languagePool
-                        .flatMap((song) =>
-                            song.artists.map((artist) => artist.name.trim().toLowerCase()),
-                        )
-                        .filter(Boolean),
-                );
-                const languageAlbumIds = new Set(
-                    [...perLanguageAlbums, ...langArtistAlbums]
-                        .map((alb) => alb.browseId || alb.id)
-                        .filter(Boolean),
-                );
-
-                jumpBackInContextRef.current = {
-                    allMode: false,
-                    fallbackAlbums: [],
-                    favorites,
-                    languageAlbumIds,
-                    languageArtistNames,
-                    languageSongIds,
-                    playlistSongs,
-                };
-
-                const jumpBackIn = resolveJumpBackInAlbumsForContext(jumpBackInContextRef.current);
-
-                const frequentSongs = selectFrequentListeningSongs({
-                    excludedIds: hiddenIds,
-                    favorites,
-                    history,
-                    limit: 6,
-                    playbackSnapshot,
-                    skippedIds: tasteProfile.skippedIds,
-                });
-
-                const albumsForYou = selectPersonalizedAlbums({
-                    artistDiscographyAlbums: langArtistAlbums,
-                    excludeAlbumIds: buildExcludedAlbumSet(jumpBackIn),
-                    favoriteAlbums,
-                    favorites,
-                    homeAlbums: perLanguageAlbums,
-                    limit: 8,
-                    relatedSongs: [...nextLangSongs, ...relatedLangSongs],
-                    tasteProfile,
-                });
-
-                const quickPicks = rankQuickPicksPersonalized({
-                    artistSongs: langArtistTopSongs,
-                    avoidIds: buildSongExcludeSet(frequentSongs),
-                    editorialSongs: languageSongs,
-                    excludedIds: hiddenIds,
-                    favorites,
-                    history,
-                    limit: 12,
-                    nextSongs: nextLangSongs,
-                    playbackSnapshot,
-                    playlistSongs,
-                    relatedArtistNames: relatedLangArtistNames,
-                    relatedSongs: relatedLangSongs,
-                    tasteProfile,
-                });
-
-                const forgottenFavorites = selectForgottenFavorites({
-                    excludeIds: buildSongExcludeSet([...frequentSongs, ...quickPicks]),
-                    favorites,
-                    history,
-                    limit: 6,
-                });
-
-                const madeForYou = rankMadeForYouCollections({
-                    chartPlaylists: chartsData.playlists,
-                    excludeAlbumIds: buildExcludedAlbumSet(jumpBackIn, albumsForYou),
-                    homeAlbums: perLanguageAlbums,
-                    homePlaylists: perLanguagePlaylists,
-                    limit: 12,
-                    tasteProfile,
-                });
-
-                const artists =
-                    tasteProfile.stage === 'established' && tasteProfile.topArtists.length >= 6
-                        ? dedupeArtists([...tasteProfile.topArtists, ...langSimilarArtists], 12)
-                        : dedupeArtists(
-                              [
-                                  ...tasteProfile.topArtists,
-                                  ...langSimilarArtists,
-                                  ...extractArtistsFromSongs(
-                                      [...quickPicks, ...relatedLangSongs, ...languageSongs],
-                                      12,
-                                  ),
-                              ],
-                              12,
-                          );
-
-                const rawHomeState: OxHomeState = {
-                    albumsForYou,
-                    artists,
-                    forgottenFavorites,
-                    frequentSongs,
-                    jumpBackIn,
-                    madeForYou,
-                    quickPicks,
-                    stage: tasteProfile.stage,
-                };
-                const stabilized = applyShelfStabilityPolicy({
-                    candidateState: rawHomeState,
-                    forceTasteRefresh: needsTasteRefresh,
-                    latestContainerPlayAt: visitLatestPlayAt,
-                    now: Date.now(),
-                    prevData,
-                    prevMeta,
-                    qualifyingPlays: visitQualifyingPlays,
+                    prevData: prevPersisted?.data ?? null,
+                    prevMeta: prevPersisted?.meta,
+                    signal,
                     timeOfDay: timeContext.timeOfDay,
                 });
-                oxHomeFeedCache.set(cacheKey, {
-                    data: stabilized.state,
-                    jumpBackInContext: jumpBackInContextRef.current,
-                    meta: stabilized.meta,
-                });
-                scheduleWriteHomeSnapshot(cacheKey, stabilized.state, stabilized.meta);
-                startTransition(() => {
-                    setHomeState((prev) => mergeChangedHomeSections(prev, stabilized.state));
-                });
+                if (!result || signal.aborted || generation !== loadGenerationRef.current) {
+                    return;
+                }
+                const entry: CachedOxHomeEntry = {
+                    data: result.state,
+                    jumpBackInContext: result.jumpBackInContext,
+                    meta: result.meta,
+                };
+                jumpBackInContextRef.current = result.jumpBackInContext;
+                if (hasCoreHomeSections(result.state) || result.state.quickPicks.length > 0) {
+                    sessionLockedHomes.set(cacheKey, entry);
+                    oxHomeFeedCache.set(cacheKey, entry);
+                    lastWrittenSnapshotState.set(cacheKey, result.state);
+                    writeHomeSnapshot(cacheKey, result.state, Date.now(), result.meta);
+                } else if (
+                    result.state.albumsForYou.length > 0 ||
+                    result.state.madeForYou.length > 0 ||
+                    result.state.artists.length > 0
+                ) {
+                    lastWrittenSnapshotState.set(cacheKey, result.state);
+                    writeHomeSnapshot(cacheKey, result.state, Date.now(), result.meta);
+                }
+                setHomeState((prev) =>
+                    areHomeStatesEquivalent(prev, result.state) ? prev : result.state,
+                );
             } finally {
                 if (activeFeedAbortRef.current === controller) {
                     activeFeedAbortRef.current = null;
@@ -3341,8 +2900,17 @@ export const OxHomeView = memo(() => {
                 }
             }
         },
-        [resolveCachedLocalBaseline, timeContext.timeOfDay],
+        [timeContext.timeOfDay],
     );
+
+    useEffect(() => {
+        liveJumpBackInListener = syncLiveJumpBackIn;
+        return () => {
+            if (liveJumpBackInListener === syncLiveJumpBackIn) {
+                liveJumpBackInListener = null;
+            }
+        };
+    }, [syncLiveJumpBackIn]);
 
     useEffect(() => {
         if (awaitingOnboarding) {
@@ -3365,11 +2933,17 @@ export const OxHomeView = memo(() => {
         homeDirtyListenersAttached = true;
         window.addEventListener('ox:history-updated', () => {
             latestHistoryDirtyAt = Date.now();
-            localBaselineCache.clear();
+            // Update Jump back in live; all other sections only prepare quietly for the next app open.
+            liveJumpBackInListener?.();
+            if (activeHomeCacheKey) {
+                scheduleNextOpenHomePrep(activeHomeLanguages, getTimeContext().timeOfDay);
+            }
         });
         const markTasteDirty = () => {
             latestTasteDirtyAt = Date.now();
-            localBaselineCache.clear();
+            if (activeHomeCacheKey) {
+                scheduleNextOpenHomePrep(activeHomeLanguages, getTimeContext().timeOfDay);
+            }
         };
         window.addEventListener('ox:favorites-updated', markTasteDirty);
         window.addEventListener('ox:playlists-updated', markTasteDirty);

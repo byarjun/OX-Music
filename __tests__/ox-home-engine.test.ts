@@ -27,6 +27,7 @@ import {
     buildQuickPicksList,
     buildSongExcludeSet,
     buildUserTasteProfile,
+    clearPendingHomeSnapshot,
     countQualifyingPlays,
     countTotalSkips,
     createDefaultHomeShelfMeta,
@@ -34,15 +35,19 @@ import {
     FREQUENT_REFRESH_PLAY_DELTA,
     getLocalDayKey,
     getTimeContext,
+    hasCoreHomeSections,
     HOME_LANGUAGE_OPTIONS,
     HOME_SHELF_TTL_MS,
     isAllLanguagesSelection,
     isExcludedHomeArtist,
     isExcludedHomeSong,
+    mergeNonEmptyHomeSections,
     pickSurpriseItem,
+    promotePendingHomeSnapshot,
     rankMadeForYouCollections,
     rankQuickPicksPersonalized,
     readHomeSnapshot,
+    readPendingHomeSnapshot,
     resolveExploreTargetsForLanguages,
     resolvePopularQueriesForLanguages,
     scoreJumpBackInAlbum,
@@ -57,6 +62,7 @@ import {
     shouldRefreshHomeShelf,
     stabilizeShelfWithHysteresis,
     writeHomeSnapshot,
+    writePendingHomeSnapshot,
 } from '../src/renderer/features/home/utils/ox-home-engine';
 
 const makeSong = (id: string, title: string, albumId?: string, imageUrl?: string): Song =>
@@ -1591,5 +1597,108 @@ describe('OX Home Recommendation Engine', () => {
             await import('../src/renderer/features/player/engine/playback-history');
         recordTrackSkip(makeSong('skip_test_1', 'Skipped Track'));
         expect(dispatched).toContain('ox:taste-updated');
+    });
+
+    it('promotes pending next-open snapshots cleanly while never emptying populated core sections', () => {
+        const now = 1_700_000_000_000;
+        const store = new Map<string, string>();
+        vi.stubGlobal('localStorage', {
+            getItem: (k: string) => store.get(k) ?? null,
+            removeItem: (k: string) => store.delete(k),
+            setItem: (k: string, v: string) => {
+                store.set(k, v);
+            },
+        });
+
+        const albumA = {
+            data: {
+                artists: [{ id: 'UC_A', name: 'Artist A' }],
+                browseId: 'MPREb_a',
+                explicit: false,
+                id: 'MPREb_a',
+                playlistId: 'OLAK_a',
+                thumbnail: 'https://img.test/a.jpg',
+                title: 'Album A',
+                type: 'album' as const,
+                year: 2025,
+            },
+            id: 'album:MPREb_a',
+            kind: 'album' as const,
+            subtitle: 'Artist A - 2025',
+            thumbnail: 'https://img.test/a.jpg',
+            title: 'Album A',
+        };
+        const playlistA = {
+            data: {
+                id: 'PL_A',
+                songCountText: '20 songs',
+                thumbnail: 'https://img.test/pl.jpg',
+                title: 'Mix A',
+            },
+            id: 'playlist:PL_A',
+            kind: 'playlist' as const,
+            subtitle: '20 songs',
+            thumbnail: 'https://img.test/pl.jpg',
+            title: 'Mix A',
+        };
+        const artistA = {
+            id: 'UC_A',
+            subscriberCountText: null,
+            thumbnail: 'https://img.test/ar.jpg',
+            title: 'Artist A',
+            type: 'artist' as const,
+        };
+        const songA = makeSong('song_a', 'Song A', 'MPREb_a');
+        const songB = makeSong('song_b', 'Song B', 'MPREb_b');
+        const prevState = {
+            albumsForYou: [albumA],
+            artists: [artistA],
+            forgottenFavorites: [],
+            frequentSongs: [songA],
+            jumpBackIn: [],
+            madeForYou: [playlistA],
+            quickPicks: [songA],
+            stage: 'warming' as const,
+        };
+        expect(hasCoreHomeSections(prevState)).toBe(true);
+        expect(hasCoreHomeSections({ ...prevState, quickPicks: [] })).toBe(false);
+
+        // If a background update comes back partially empty, preserve previous non-empty shelves
+        const partialNext = {
+            albumsForYou: [],
+            artists: [],
+            forgottenFavorites: [],
+            frequentSongs: [],
+            jumpBackIn: [],
+            madeForYou: [],
+            quickPicks: [songB],
+            stage: 'established' as const,
+        };
+        const merged = mergeNonEmptyHomeSections(prevState, partialNext);
+        expect(merged.quickPicks.map((s) => s.id)).toEqual(['song_b']);
+        expect(merged.albumsForYou).toEqual([albumA]);
+        expect(merged.artists).toEqual([artistA]);
+        expect(merged.madeForYou).toEqual([playlistA]);
+        expect(merged.frequentSongs).toEqual([songA]);
+
+        writeHomeSnapshot('tamil', prevState, now);
+        writePendingHomeSnapshot('tamil', partialNext, now + 5_000);
+        expect(readPendingHomeSnapshot('tamil')?.data.quickPicks.map((s) => s.id)).toEqual([
+            'song_b',
+        ]);
+
+        // Active snapshot remains untouched until next open promotes the pending snapshot
+        expect(readHomeSnapshot('tamil')?.data.quickPicks.map((s) => s.id)).toEqual(['song_a']);
+
+        const promoted = promotePendingHomeSnapshot('tamil');
+        expect(promoted?.data.quickPicks.map((s) => s.id)).toEqual(['song_b']);
+        expect(promoted?.data.albumsForYou).toEqual([albumA]);
+        expect(promoted?.data.frequentSongs).toEqual([songA]);
+        expect(promoted?.data.stage).toBe('established');
+        expect(readPendingHomeSnapshot('tamil')).toBeNull();
+        expect(readHomeSnapshot('tamil')?.data.quickPicks.map((s) => s.id)).toEqual(['song_b']);
+
+        clearPendingHomeSnapshot('tamil');
+        expect(readPendingHomeSnapshot('tamil')).toBeNull();
     });
 });
